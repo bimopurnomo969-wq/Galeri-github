@@ -8,7 +8,7 @@ const W=[['Kesehatan',25,'Seberapa baru repo terakhir diperbarui.'],['Popularita
 let st={f:[],r:{}},cur='';try{Object.assign(st,JSON.parse(localStorage.getItem('nemu')||'{}'))}catch(_){}
 if(!Array.isArray(st.f))st.f=[];if(!st.r||typeof st.r!=='object')st.r={};if(st.th!=='dark'&&st.th!=='light')delete st.th;
 const num=v=>Math.max(0,Number(v)||0),str=v=>typeof v==='string'?v:'';
-const safe=r=>r&&/^[\w-]+\/[\w.-]+$/.test(r.n)?Object.assign(r,{d:str(r.d),s:num(r.s),f:num(r.f),l:str(r.l)||null,t:Array.isArray(r.t)?r.t.filter(x=>typeof x==='string'):[],p:str(r.p),c:str(r.c),k:str(r.k)||null}):null;
+const safe=r=>r&&/^[\w-]+\/[\w.-]+$/.test(r.n)?Object.assign(r,{d:str(r.d),s:num(r.s),f:num(r.f),l:str(r.l)||null,t:Array.isArray(r.t)?r.t.filter(x=>typeof x==='string'):[],p:str(r.p),c:str(r.c),k:str(r.k)||null,...(r.di!=null&&{di:str(r.di).slice(0,800)})}):null;
 const save=()=>{try{localStorage.setItem('nemu',JSON.stringify(st))}catch(_){}};
 const $=s=>document.querySelector(s),e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const ic=(n,c='')=>`<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -17,18 +17,20 @@ const dd=s=>(NOW-new Date(s))/864e5,lg=Math.log10,fd=s=>isNaN(new Date(s))?'-':n
 const S5=ic('star').repeat(5),rate=v=>`<span class="rt" role="img" aria-label="Rating ${v} dari 5"><span>${S5}</span><span class="fg" style="width:${v*20}%">${S5}</span></span>`;
 const prep=r=>{r.d=L.clean(r.d);return Object.assign(r,L.scoreRepo(r,NOW),{id:L.idDesc(r,NOW)})};
 D=D.map(safe).filter(Boolean);D0=D.slice();D.forEach(prep);
-const meta=(lv,t)=>{const lc={};D.forEach(r=>r.l&&(lc[r.l]=(lc[r.l]||0)+1));const s=$('#lg'),v=s.value,nl=Object.keys(lc).length;
-s.innerHTML='<option value="">Semua bahasa</option>'+Object.entries(lc).sort((a,b)=>b[1]-a[1]).map(([l])=>`<option>${e(l)}</option>`).join('');s.value=v;
-$('#inf').textContent=lv===2?`Diambil langsung dari GitHub karena Supabase belum berisi data atau belum tersambung: ${D.length} repo dari ${nl} bahasa.`:lv?`Data langsung dari Supabase: ${D.length} repo dari ${nl} bahasa. Sinkron terakhir: ${t?new Date(t).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):'tidak diketahui'}.`:`Memakai data cadangan per ${fd('2026-12-17')}: ${D.length} repo dari ${nl} bahasa.`};
+let why='',src=0;
+const meta=(lv,t)=>{src=lv;const lc={};D.forEach(r=>r.l&&(lc[r.l]=(lc[r.l]||0)+1));const s=$('#lg'),v=s.value,nl=Object.keys(lc).length;
+s.innerHTML='<option value="">Semua bahasa</option>'+Object.entries(lc).sort((a,b)=>b[1]-a[1]).map(([l])=>`<option>${e(l)}</option>`).join('');if(v&&!lc[v])s.add(new Option(v));s.value=v;
+const w=why?' Supabase: '+why+'.':'',n=D.length;
+$('#inf').innerHTML=`<i class="dot${lv===1?' ok':''}"></i>`+e(lv===1?`Data langsung: ${n} repo, ${nl} bahasa. Sinkron ${t?new Date(t).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):'-'}.`:lv===2?`Dari GitHub: ${n} repo.${w}`:lv===3?`Data tersimpan di perangkat: ${n} repo.${w}`:`Data cadangan: ${n} repo.${w}`)+(lv===1?'':' <button class="rl" data-retry>Coba lagi</button>')};
 meta(0);$('#inf').textContent='Menyambungkan ke data langsung…';
 $('#ex').innerHTML=W.map(w=>`<div><b>${w[0]}<span>${w[1]} poin</span></b><p>${w[2]}</p></div>`).join('');
 $('.hn').src=$('.lg').src;
 const F={q:'',col:'all',cat:'all',lg:'',rg:'0-1e9',so:'sc',lim:24};
 const list=()=>{const[lo,hi]=F.rg.split('-').map(Number),q=F.q.trim().toLowerCase();
-return D.filter(r=>(F.col==='all'||(F.col==='fav'?st.f.includes(r.n):r.bd.includes(F.col)))&&(F.cat==='all'||r.g===F.cat)&&(!F.lg||r.l===F.lg)&&r.s>=lo&&r.s<hi&&(!q||(r.n+' '+r.d+' '+r.id+' '+r.t.join(' ')+' '+(r.l||'')).toLowerCase().includes(q)))
+return D.filter(r=>(F.col==='all'||(F.col==='fav'?st.f.includes(r.n):r.bd.includes(F.col)))&&(F.cat==='all'||r.g===F.cat)&&(!F.lg||r.l===F.lg)&&r.s>=lo&&r.s<hi&&(!q||(r.n+' '+r.d+' '+r.id+' '+(r.di||'')+' '+r.t.join(' ')+' '+(r.l||'')).toLowerCase().includes(q)))
 .sort((x,y)=>F.so==='p'?y.p.localeCompare(x.p):F.so==='s'?y.s-x.s:F.so==='m'?y.spd-x.spd:y.sc-x.sc)};
 const card=r=>{const[o,n]=r.n.split('/'),c=LC[r.l]||'#8b95a7',f=st.f.includes(r.n);
-return `<article class="cd" style="--c:${c}" tabindex="0" data-o="${e(r.n)}"><div class="rw"><span class="av" style="background:${c}2e">${e(n[0].toUpperCase())}</span><div class="nm">${e(n)}<small>${e(o)}</small></div><button class="btn i fv" data-f="${e(r.n)}" aria-label="Simpan ke favorit" aria-pressed="${f}">${ic('bookmark',f?'on':'')}</button></div><p class="ds">${e(r.id)}</p><div class="rw bs">${r.bd.map(b=>`<span class="bx">${ic(b)}${BL[b]}</span>`).join('')}</div><div class="rw sp2"><div>${rate(r.rt)}<div class="mt"><span>${ic('star')}${k(r.s)}</span><span>${ic('fork')}${k(r.f)}</span><span><i class="dt" style="background:${c}"></i>${e(r.l||'-')}</span></div></div><span class="sc" style="--v:${r.sc}" title="Skor ${r.sc} dari 100"><b>${r.sc}</b></span></div></article>`};
+return `<article class="cd" style="--c:${c}" tabindex="0" data-o="${e(r.n)}"><div class="rw"><span class="av" style="background:${c}2e">${e(n[0].toUpperCase())}</span><div class="nm">${e(n)}<small>${e(o)}</small></div><button class="btn i fv" data-f="${e(r.n)}" aria-label="Simpan ke favorit" aria-pressed="${f}">${ic('bookmark',f?'on':'')}</button></div><p class="ds">${e(r.di||r.id)}</p><div class="rw bs">${r.bd.map(b=>`<span class="bx">${ic(b)}${BL[b]}</span>`).join('')}</div><div class="rw sp2"><div>${rate(r.rt)}<div class="mt"><span>${ic('star')}${k(r.s)}</span><span>${ic('fork')}${k(r.f)}</span><span><i class="dt" style="background:${c}"></i>${e(r.l||'-')}</span></div></div><span class="sc" style="--v:${r.sc}" title="Skor ${r.sc} dari 100"><b>${r.sc}</b></span></div></article>`};
 const chip=(a,key,v,l,i)=>`<button class="ch" data-${a}="${key}" aria-pressed="${v===key}">${i?ic(i):''}${e(l)}</button>`;
 const draw=()=>{const a=list(),x=document.activeElement,sel=x&&['data-col','data-cat','data-f','data-o'].map(q=>x.hasAttribute(q)&&`[${q}="${x.getAttribute(q)}"]`).find(Boolean);
 $('#col').innerHTML=COLS.map(([x,l,i])=>chip('col',x,F.col,l,i)).join('');
@@ -48,7 +50,7 @@ const go=n=>{back=document.activeElement;pushed=location.hash.slice(1)!==n;locat
 const route=()=>{const n=location.hash.slice(1);if(n===cur)return;if(D.some(x=>x.n===n))op(n);else{pushed=false;hide()}};
 const op=(n,nl)=>{const r=D.find(x=>x.n===n);if(!r)return;cur=n;const[o,nm]=n.split('/'),c=LC[r.l]||'#8b95a7',f=st.f.includes(n),my=st.r[n]||0;
 $('#sh').innerHTML=`<div class="rw"><span class="av" style="background:${c}2e">${e(nm[0].toUpperCase())}</span><div class="nm"><b class="t">${e(nm)}</b><small>${e(o)}</small></div><button class="btn i" data-x aria-label="Tutup">${ic('x')}</button></div>
-<p class="ds full">${e(r.id)}</p><p class="og">Deskripsi asli: ${e(r.d)}</p>
+<p class="ds full">${e(r.di||r.id)}</p>${r.di?`<p class="ds full">${e(r.id)}</p><p class="og">Paragraf pertama adalah terjemahan otomatis, bisa keliru.</p>`:''}<p class="og">Deskripsi asli: ${e(r.d)}</p>
 <div class="rw bs">${r.bd.map(b=>`<span class="bx">${ic(b)}${BL[b]}</span>`).join('')}</div>
 <div class="rw big"><span class="sc" style="--v:${r.sc}"><b>${r.sc}</b></span><div>${rate(r.rt)}<div class="mu">Rating ${r.rt.toFixed(1)} dari 5, skor otomatis ${r.sc} dari 100</div></div></div>
 <h3>Rincian skor</h3>${W.map((w,i)=>`<div class="bw"><span>${w[0]}</span><div class="bar"><i style="width:${r.b[i]/w[1]*100}%"></i></div><b>${r.b[i]}/${w[1]}</b></div>`).join('')}
@@ -62,18 +64,28 @@ const seen=new Set(),live=async n=>{if(seen.has(n))return;seen.add(n);try{const 
 if(!r||typeof j.stargazers_count!=='number'||typeof j.forks_count!=='number'||(j.stargazers_count===r.s&&j.forks_count===r.f))return;
 r.s=j.stargazers_count;r.f=j.forks_count;r.p=j.pushed_at||r.p;prep(r);draw();
 if(cur===n){const y=$('#sh').scrollTop;op(n,1);$('#sh [data-x]').focus({preventScroll:true});$('#sh').scrollTop=y}}catch(_){}};
-let busy=false,last=0,stamp='',ghAt=0;
-const api=async(p,signal)=>{const r=await fetch(CFG.sb+'/rest/v1/repos?'+p,{headers:{apikey:CFG.key},signal});if(!r.ok)throw 0;return r.json()};
+let busy=false,last=0,stamp='',ghNext=0,fail=0;
+const CK='nemu-cache2';
+const get=async(url,opt)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),25000);try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}};
+const api=p=>get(CFG.sb+'/rest/v1/repos?'+p,{headers:{apikey:CFG.key}});
+const conv=a=>a.filter(Boolean).map(w=>({...L.fromRow(w),di:w.description_id||''}));
 const merge=(base,add)=>{const m=new Map(base.map(x=>[x.n,x]));add.forEach(w=>{const x=safe(w);if(x)m.set(x.n,{...m.get(x.n),...x})});NOW=Date.now();D=[...m.values()];D.forEach(prep)};
-const gh=async()=>{if(Date.now()-ghAt<36e5)return;ghAt=Date.now();
-const res=await Promise.allSettled(L.plan().map(async([g,q])=>{const r=await fetch('https://api.github.com/search/repositories?sort=stars&per_page=100&q='+encodeURIComponent(q));if(!r.ok)throw 0;return(await r.json()).items.map(i=>L.fromGh(i,g)).filter(Boolean)}));
-const a=res.flatMap(x=>x.value||[]);if(!a.length)return meta(0);merge(D,a);meta(2);draw();route()};
-const load=async q=>{if(busy||(q&&Date.now()-last<6e4))return;busy=true;last=Date.now();const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);
-try{const[top]=await api('select=synced_at&order=synced_at.desc&limit=1',ac.signal);if(!top)throw 0;if(top.synced_at===stamp)return;
-const a=[];while(a.length<5000){const p=await api('select=*&order=stars.desc,name&limit=1000&offset='+a.length,ac.signal);if(!p.length)break;a.push(...p)}
-merge(D0,a.filter(Boolean).map(L.fromRow));stamp=top.synced_at;meta(1,Date.parse(stamp));draw();route()}
-catch(_){if(!stamp)await gh()}finally{busy=false;clearTimeout(tm)}};
+const keep=(t,a)=>{try{localStorage.setItem(CK,JSON.stringify({t,a}))}catch(_){}};
+const show=(lv,t)=>{meta(lv,Date.parse(t));draw();route()};
+const gh=async()=>{if(Date.now()<ghNext)return;ghNext=Date.now()+12e4;
+const res=await Promise.allSettled(L.plan().map(async([g,q])=>(await get('https://api.github.com/search/repositories?sort=stars&per_page=100&q='+encodeURIComponent(q))).items.map(i=>L.fromGh(i,g)).filter(Boolean)));
+const a=res.flatMap(x=>x.value||[]);if(!a.length)return;ghNext=Date.now()+36e5;merge(D,a);keep('',a);show(2)};
+const load=async q=>{if(busy||(q&&Date.now()-last<6e4))return;busy=true;last=Date.now();
+try{const[top]=await api('select=synced_at&order=synced_at.desc&limit=1');if(!top)throw new Error('tabel masih kosong');
+if(stamp&&Date.parse(top.synced_at)-Date.parse(stamp)<3*36e5){why='';fail=0;if(src!==1)meta(1,Date.parse(stamp));return}
+const a=[];while(a.length<5000){const p=await api('select=*&order=stars.desc,name&limit=1000&offset='+a.length);if(!p.length)break;a.push(...p);
+if(!stamp&&a.length===p.length){merge(D0,conv(a));why='';show(1,top.synced_at)}}
+const rows=conv(a);merge(D0,rows);stamp=top.synced_at;keep(stamp,rows);why='';fail=0;show(1,stamp)}
+catch(x){why=x.name==='AbortError'?'koneksi terlalu lambat':x.name==='TypeError'?'tidak bisa dihubungi':x.message;
+meta(stamp?3:src===2?2:0);if(!stamp&&D.length<=D0.length)await gh();if(++fail<4)setTimeout(load,fail*4000)}
+finally{busy=false}};
 document.addEventListener('click',ev=>{const t=ev.target,g=s=>t.closest(s);let b;
+if(g('[data-retry]')){fail=0;ghNext=0;$('#inf').textContent='Memuat ulang…';return load()}
 if(g('[data-reset]')){Object.assign(F,{q:'',col:'all',cat:'all',lg:'',rg:'0-1e9',lim:24});$('#q').value=$('#lg').value='';$('#rg').value='0-1e9';return draw()}
 if(b=g('[data-f]'))return tgl(b.dataset.f);
 if(b=g('[data-r]')){const v=+b.dataset.r;st.r[cur]=st.r[cur]===v?0:v;save();document.querySelectorAll('[data-r]').forEach(x=>x.style.color=+x.dataset.r<=st.r[cur]?'var(--st)':'var(--of)');return}
@@ -92,4 +104,6 @@ const R=document.documentElement,dm=matchMedia('(prefers-color-scheme:dark)'),th
 if(st.th)R.dataset.theme=st.th;sth();if(dm.addEventListener)dm.addEventListener('change',sth);
 $('#tg').onclick=()=>{const t=th()==='dark'?'light':'dark';R.dataset.theme=t;st.th=t;save();sth()};
 const sv=()=>{$('#g').classList.toggle('ls',!!st.v);$('#vw').innerHTML=ic(st.v?'grid':'list')};$('#vw').onclick=()=>{st.v=st.v?0:1;save();sv()};sv();
-addEventListener('hashchange',route);draw();route();load();setInterval(()=>{if(!document.hidden)load(1)},12e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(1)});
+addEventListener('hashchange',route);addEventListener('online',()=>{fail=0;load()});
+try{const c=JSON.parse(localStorage.getItem(CK));if(c&&c.a.length){merge(D,c.a);stamp=c.t||'';meta(stamp?3:2)}}catch(_){}
+draw();route();load();setInterval(()=>{if(!document.hidden)load(1)},12e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(1)});

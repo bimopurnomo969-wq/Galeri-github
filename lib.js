@@ -1,7 +1,7 @@
 /* Nemu: satu sumber untuk situs, fungsi Netlify, dan tes. */
 (function(root,make){if(typeof module==='object'&&module.exports)module.exports=make();else root.NemuLib=make()})(typeof self!=='undefined'?self:this,function(){
 const DAY=864e5,lg=Math.log10;
-const BAD=/exploit|malware|ransom|keylog|botnet|crack|stealer|phish|ddos|nsfw|porn|hentai|nude|xxx/i;
+const BAD=/\b(exploit|malware|ransom|keylog|botnet|crack|stealer|phish|ddos|nsfw|porn|hentai|nude|xxx)/i;
 const days=(a,now)=>{const t=new Date(a).getTime();return isNaN(t)?9999:(now-t)/DAY};
 const clean=s=>String(s||'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/\s+/g,' ').trim();
 const QUERIES=[['ai','topic:llm stars:>5000'],['ai','topic:machine-learning stars:200..2500'],['cli','topic:cli stars:>5000'],['cli','topic:cli stars:150..1500'],['web','topic:ui-components stars:>3000'],['web','topic:react stars:150..1500'],['devops','topic:devops stars:>4000'],['devops','topic:docker stars:150..1500'],['selfhost','topic:self-hosted stars:>5000'],['selfhost','topic:self-hosted stars:150..1500'],['belajar','topic:roadmap stars:>3000'],['belajar','topic:tutorial stars:150..2000'],['security','topic:security stars:>4000'],['security','topic:privacy stars:150..2000'],['game','topic:game-engine stars:>2000'],['game','topic:gamedev stars:150..1500'],['produktif','topic:productivity stars:>3000'],['produktif','topic:note-taking stars:150..2000'],['indonesia','topic:indonesia stars:>80']];
@@ -36,13 +36,13 @@ const KW=[
 [/\bgames?\b|gamedev|godot|unity|\b3d\b/i,'membuat game dan grafis 3D'],
 [/mobile|android|\bios\b|flutter|react native/i,'membuat aplikasi seluler'],
 [/video|audio|image|ffmpeg|media|\bstream/i,'mengolah video, audio, dan gambar'],
-[/\bpdf\b|document|\bocr\b/i,'mengolah dokumen dan PDF'],
+[/\bpdf\b|\bdocuments?\b|\bocr\b/i,'mengolah dokumen dan PDF'],
 [/automat|workflow|\bbots?\b|no-?code/i,'otomasi pekerjaan dan alur kerja'],
 [/\btest(s|ing)?\b|\blint|formatter|code quality/i,'menguji dan menjaga kualitas kode'],
-[/search|\bindex/i,'pencarian cepat'],
+[/\bsearch|\bindex/i,'pencarian cepat'],
 [/analytics|chart|visuali|dashboard/i,'analisis dan visualisasi data'],
 [/\bchat|messag|email|notification/i,'pesan dan notifikasi'],
-[/finance|payment|crypto|blockchain/i,'keuangan dan pembayaran'],
+[/finance|payment|crypto(currency)?\b|blockchain/i,'keuangan dan pembayaran'],
 [/indonesia/i,'kebutuhan di Indonesia']];
 const KIND=[
 [/roadmap|tutorial|\bcourses?\b|\blearn\b|interview|cheat.?sheet|\bbooks?\b|handbook|curriculum/i,'Bahan belajar'],
@@ -68,7 +68,7 @@ const li=r.k&&r.k!=='NOASSERTION'?'Berlisensi '+r.k+'.':'Lisensi belum dicantumk
 return[kind+(r.l?' berbasis '+r.l:'')+(ps.length?' untuk '+ps.join(' dan '):'')+'.',st,li].filter(Boolean).join(' ')}
 function fromGh(i,g){const d=clean(i.description);
 if(!d||i.archived||i.fork||BAD.test([i.full_name,d,...(i.topics||[])].join(' ')))return null;
-const r={n:i.full_name,d:d.length>150?d.slice(0,147)+'…':d,s:i.stargazers_count||0,f:i.forks_count||0,l:i.language||null,t:(i.topics||[]).slice(0,4),p:i.pushed_at,c:i.created_at,k:(i.license&&i.license.spdx_id)||null,h:i.homepage?1:0};
+const r={n:i.full_name,d:d.length>300?d.slice(0,297)+'…':d,s:i.stargazers_count||0,f:i.forks_count||0,l:i.language||null,t:(i.topics||[]).slice(0,4),p:i.pushed_at,c:i.created_at,k:(i.license&&i.license.spdx_id)||null,h:i.homepage?1:0};
 r.g=g==='new'||g==='lain'?guessCat(r):g;return r}
 const toRow=r=>({name:r.n,description:r.d,stars:r.s,forks:r.f,language:r.l||null,topics:r.t||[],pushed_at:r.p,created_at:r.c,license:r.k||null,homepage:!!r.h,category:r.g||'lain',synced_at:new Date().toISOString()});
 const fromRow=x=>({n:x.name,d:x.description,s:x.stars,f:x.forks,l:x.language,t:x.topics||[],p:x.pushed_at,c:x.created_at,k:x.license,h:x.homepage?1:0,g:x.category});
