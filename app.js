@@ -27,7 +27,7 @@ $('#ex').innerHTML=W.map(w=>`<div><b>${w[0]}<span>${w[1]} poin</span></b><p>${w[
 $('.hn').src=$('.lg').src;
 const F={q:'',col:'all',cat:'all',lg:'',rg:'0-1e9',so:'sc',lim:24};
 const list=()=>{const[lo,hi]=F.rg.split('-').map(Number),q=F.q.trim().toLowerCase();
-return D.filter(r=>(F.col==='all'||(F.col==='fav'?st.f.includes(r.n):r.bd.includes(F.col)))&&(F.cat==='all'||r.g===F.cat)&&(!F.lg||r.l===F.lg)&&r.s>=lo&&r.s<hi&&(!q||(r.n+' '+r.d+' '+r.id+' '+(r.di||'')+' '+r.t.join(' ')+' '+(r.l||'')).toLowerCase().includes(q)))
+return D.filter(r=>(F.col==='all'||(F.col==='fav'?st.f.includes(r.n):r.bd.includes(F.col)))&&(F.cat==='all'||r.g===F.cat)&&(!F.lg||r.l===F.lg)&&r.s>=lo&&r.s<hi&&(!q||(hits.get(q)||new Set()).has(r.n)||(r.n+' '+r.d+' '+r.id+' '+(r.di||'')+' '+r.t.join(' ')+' '+(r.l||'')).toLowerCase().includes(q)))
 .sort((x,y)=>F.so==='p'?y.p.localeCompare(x.p):F.so==='s'?y.s-x.s:F.so==='m'?y.spd-x.spd:y.sc-x.sc)};
 const card=r=>{const[o,n]=r.n.split('/'),c=LC[r.l]||'#8b95a7',f=st.f.includes(r.n);
 return `<article class="cd" style="--c:${c}" tabindex="0" data-o="${e(r.n)}"><div class="rw"><span class="av" style="background:${c}2e">${e(n[0].toUpperCase())}</span><div class="nm">${e(n)}<small>${e(o)}</small></div><button class="btn i fv" data-f="${e(r.n)}" aria-label="Simpan ke favorit" aria-pressed="${f}">${ic('bookmark',f?'on':'')}</button></div><p class="ds">${e(r.di||r.id)}</p><div class="rw bs">${r.bd.map(b=>`<span class="bx">${ic(b)}${BL[b]}</span>`).join('')}</div><div class="rw sp2"><div>${rate(r.rt)}<div class="mt"><span>${ic('star')}${k(r.s)}</span><span>${ic('fork')}${k(r.f)}</span><span><i class="dt" style="background:${c}"></i>${e(r.l||'-')}</span></div></div><span class="sc" style="--v:${r.sc}" title="Skor ${r.sc} dari 100"><b>${r.sc}</b></span></div></article>`};
@@ -37,7 +37,7 @@ $('#col').innerHTML=COLS.map(([x,l,i])=>chip('col',x,F.col,l,i)).join('');
 $('#cat').innerHTML=[['all','Semua fungsi'],...Object.entries(CAT)].map(([x,l])=>chip('cat',x,F.cat,l)).join('');
 $('#rs').textContent=a.length+' repo ditemukan';
 $('#g').innerHTML=a.slice(0,F.lim).map(card).join('')||'<div class="em">Belum ada repo yang cocok. Ubah filter atau kata kunci pencarian.<br><button class="btn" data-reset>Hapus semua filter</button></div>';
-$('#mr').hidden=a.length<=F.lim;if(sel&&!cur&&$(sel))$(sel).focus({preventScroll:true})};
+$('#mr').hidden=a.length<=F.lim;renderLive();if(sel&&!cur&&$(sel))$(sel).focus({preventScroll:true})};
 const toast=t=>{const x=$('#ts');x.textContent=t;x.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>x.classList.remove('on'),1600)};
 const cp=async t=>{try{await navigator.clipboard.writeText(t)}catch(_){const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}a.remove();if(!ok)return toast('Gagal menyalin')}toast('Tersalin ke papan klip')};
 const shr=async()=>{const u=location.protocol.startsWith('http')?location.href.split('#')[0]+'#'+cur:'https://github.com/'+cur;if(navigator.share)try{await navigator.share({title:cur,url:u});return}catch(x){if(x.name==='AbortError')return}cp(u)};
@@ -69,7 +69,8 @@ const CK='nemu-cache2';
 const get=async(url,opt)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),25000);try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}};
 const api=p=>get(CFG.sb+'/rest/v1/repos?'+p,{headers:{apikey:CFG.key}});
 const conv=a=>a.filter(Boolean).map(w=>({...L.fromRow(w),di:w.description_id||''}));
-const merge=(base,add)=>{const m=new Map(base.map(x=>[x.n,x]));add.forEach(w=>{const x=safe(w);if(x)m.set(x.n,{...m.get(x.n),...x})});NOW=Date.now();D=[...m.values()];D.forEach(prep)};
+const extra=new Map(),hits=new Map(),liveBusy=new Set();let liveT=0,liveMsg=null;
+const merge=(base,add)=>{const m=new Map(base.map(x=>[x.n,x]));add.forEach(w=>{const x=safe(w);if(x)m.set(x.n,{...m.get(x.n),...x})});extra.forEach((x,k)=>m.has(k)||m.set(k,x));NOW=Date.now();D=[...m.values()];D.forEach(prep)};
 const keep=(t,a)=>{try{localStorage.setItem(CK,JSON.stringify({t,a}))}catch(_){}};
 const show=(lv,t)=>{meta(lv,Date.parse(t));draw();route()};
 const gh=async()=>{if(Date.now()<ghNext)return;ghNext=Date.now()+12e4;
@@ -84,7 +85,19 @@ const rows=conv(a);merge(D0,rows);stamp=top.synced_at;keep(stamp,rows);why='';fa
 catch(x){why=x.name==='AbortError'?'koneksi terlalu lambat':x.name==='TypeError'?'tidak bisa dihubungi':x.message;
 meta(stamp?3:src===2?2:0);if(!stamp&&D.length<=D0.length)await gh();if(++fail<4)setTimeout(load,fail*4000)}
 finally{busy=false}};
+const renderLive=()=>{const q=F.q.trim();$('#lv').innerHTML=q.length<2?'':`<button class="btn" data-live>Cari “${e(q.slice(0,40))}” di GitHub</button>`+(liveMsg&&liveMsg.q===q.toLowerCase()?`<span>${e(liveMsg.t)}</span>`:'')};
+const setLive=t=>{liveMsg={q:F.q.trim().toLowerCase(),t};renderLive()};
+const liveSearch=async(raw,manual)=>{const q=raw.trim().toLowerCase();if(q.length<2||liveBusy.has(q)||(hits.has(q)&&!manual))return;
+liveBusy.add(q);setLive('Mencari di GitHub…');
+try{const m=q.match(/github\.com\/([\w-]+\/[\w.-]+)/)||q.match(/^([\w-]+\/[\w.-]+)$/);
+const items=m?[await get('https://api.github.com/repos/'+m[1].replace(/\.git$/,''))]:(await get('https://api.github.com/search/repositories?per_page=50&sort=stars&q='+encodeURIComponent(q+' in:name,description,topics'+(F.lg?` language:"${F.lg}"`:'')))).items;
+const found=items.map(i=>L.fromGh(i,'lain')).filter(Boolean).map(x=>safe(x)).filter(Boolean);
+found.forEach(x=>extra.set(x.n,x));hits.set(q,new Set(found.map(x=>x.n)));merge(D,found);
+setLive(found.length?`Ditemukan ${found.length} repo dari GitHub.`:'Tidak ada repo di GitHub yang cocok.');draw()}
+catch(x){setLive(/40[39]|429/.test(x.message)?'Batas pencarian GitHub tercapai. Coba lagi sekitar 1 menit.':'Pencarian GitHub gagal: '+(x.name==='AbortError'?'koneksi lambat':x.message))}
+finally{liveBusy.delete(q)}};
 document.addEventListener('click',ev=>{const t=ev.target,g=s=>t.closest(s);let b;
+if(g('[data-live]'))return liveSearch(F.q,true);
 if(g('[data-retry]')){fail=0;ghNext=0;$('#inf').textContent='Memuat ulang…';return load()}
 if(g('[data-reset]')){Object.assign(F,{q:'',col:'all',cat:'all',lg:'',rg:'0-1e9',lim:24});$('#q').value=$('#lg').value='';$('#rg').value='0-1e9';return draw()}
 if(b=g('[data-f]'))return tgl(b.dataset.f);
@@ -96,7 +109,8 @@ if(b=g('[data-col]')){F.col=b.dataset.col;F.lim=24;return draw()}
 if(b=g('[data-cat]')){F.cat=b.dataset.cat;F.lim=24;return draw()}
 if(b=g('[data-o]'))go(b.dataset.o)});
 addEventListener('keydown',ev=>{if(ev.key==='Escape'&&cur)close();if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('.cd')){ev.preventDefault();go(ev.target.dataset.o)}if(ev.key==='/'&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){ev.preventDefault();$('#q').focus()}});
-$('#q').oninput=ev=>{F.q=ev.target.value;F.lim=24;draw()};
+$('#q').oninput=ev=>{F.q=ev.target.value;F.lim=24;draw();clearTimeout(liveT);liveT=setTimeout(()=>{if(list().length<5)liveSearch(F.q)},700)};
+$('#q').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();liveSearch(F.q,true);ev.target.blur()}});
 ['lg','rg','so'].forEach(i=>$('#'+i).onchange=ev=>{F[i]=ev.target.value;F.lim=24;draw()});
 $('#mo').onclick=()=>{F.lim+=24;draw()};
 $('#rn').onclick=()=>{const a=list(),p=a.length?a:D;go(p[Math.random()*p.length|0].n)};
