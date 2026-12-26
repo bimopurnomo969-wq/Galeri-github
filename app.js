@@ -38,13 +38,13 @@ $('#col').innerHTML=COLS.map(([x,l,i])=>chip('col',x,F.col,l,i)).join('');
 $('#cat').innerHTML=[['all','Semua fungsi'],...Object.entries(CAT)].map(([x,l])=>chip('cat',x,F.cat,l)).join('');
 $('#rs').textContent=a.length+' repo ditemukan';
 $('#g').innerHTML=a.slice(0,F.lim).map(card).join('')||'<div class="em">Belum ada repo yang cocok. Ubah filter atau kata kunci pencarian.<br><button class="btn" data-reset>Hapus semua filter</button></div>';
-$('#mr').hidden=a.length<=F.lim;renderLive();if(sel&&!cur&&$(sel))$(sel).focus({preventScroll:true})};
+$('#mr').hidden=a.length<=F.lim;renderLive();writeUrl();if(sel&&!cur&&$(sel))$(sel).focus({preventScroll:true})};
 const toast=t=>{const x=$('#ts');x.textContent=t;x.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>x.classList.remove('on'),1600)};
 const cp=async t=>{try{await navigator.clipboard.writeText(t)}catch(_){const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}a.remove();if(!ok)return toast('Gagal menyalin')}toast('Tersalin ke papan klip')};
-const shr=async()=>{const u=location.protocol.startsWith('http')?location.href.split('#')[0]+'#'+cur:'https://github.com/'+cur;if(navigator.share)try{await navigator.share({title:cur,url:u});return}catch(x){if(x.name==='AbortError')return}cp(u)};
+const shr=async()=>{const u=location.protocol.startsWith('http')?location.origin+location.pathname+'#'+cur:'https://github.com/'+cur;if(navigator.share)try{await navigator.share({title:cur,url:u});return}catch(x){if(x.name==='AbortError')return}cp(u)};
 const tgl=n=>{const i=st.f.indexOf(n);i<0?st.f.push(n):st.f.splice(i,1);save();draw();const b=$('#sh [data-f]');if(b&&cur===n){const f=st.f.includes(n);b.innerHTML=ic('bookmark',f?'on':'')+(f?'Tersimpan':'Simpan')}};
 let back=null,pushed=false;
-const lock=v=>document.querySelectorAll('.hd,main,.fb').forEach(x=>x.inert=v);
+const lock=v=>document.querySelectorAll('.hd,main,.fb,.kat,.up').forEach(x=>x.inert=v);
 const hide=()=>{if(!cur)return;const n=cur;cur='';$('#ov').classList.remove('on');document.body.style.overflow='';lock(false);const b=back&&back.isConnected?back:$(`[data-o="${n}"]`);b&&b.focus({preventScroll:true})};
 const close=()=>{if(pushed){pushed=false;history.back()}else try{history.replaceState(null,'',location.pathname+location.search)}catch(_){}hide()};
 const go=n=>{back=document.activeElement;pushed=location.hash.slice(1)!==n;location.hash=n;op(n)};
@@ -86,18 +86,19 @@ const rows=conv(a);merge(D0,rows);stamp=top.synced_at;keep(stamp,rows);why='';fa
 catch(x){why=x.name==='AbortError'?'koneksi terlalu lambat':x.name==='TypeError'?'tidak bisa dihubungi':x.message;
 meta(stamp?3:src===2?2:0);if(!stamp&&D.length<=D0.length)await gh();if(++fail<4)setTimeout(load,fail*4000)}
 finally{busy=false}};
-const renderLive=()=>{const q=F.q.trim();$('#lv').innerHTML=q.length<2?'':`<button class="btn" data-live>Cari “${e(q.slice(0,40))}” di GitHub</button>`+(liveMsg&&liveMsg.q===q.toLowerCase()?`<span>${e(liveMsg.t)}</span>`:'')};
+const renderLive=()=>{const q=F.q.trim();$('#lv').innerHTML=(F.col==='fav'&&st.f.length?'<button class="btn" data-cf>Salin daftar favorit</button>':'')+(q.length<2?'':`<button class="btn" data-live>Cari “${e(q.slice(0,40))}” di GitHub</button>`+(liveMsg&&liveMsg.q===q.toLowerCase()?`<span>${e(liveMsg.t)}</span>`:''))};
 const setLive=t=>{liveMsg={q:F.q.trim().toLowerCase(),t};renderLive()};
 const liveSearch=async(raw,manual)=>{const q=raw.trim().toLowerCase().slice(0,100);if(q.length<2||liveBusy.has(q)||(hits.has(q)&&!manual))return;
 liveBusy.add(q);setLive('Mencari di GitHub…');
 try{const m=q.match(/github\.com\/([\w-]+\/[\w.-]+)/)||q.match(/^([\w-]+\/[\w.-]+)$/);
 const items=m?[await get('https://api.github.com/repos/'+m[1].replace(/\.git$/,''))]:(await get('https://api.github.com/search/repositories?per_page=50&sort=stars&q='+encodeURIComponent(q+' in:name,description,topics'+(F.lg?` language:"${F.lg}"`:'')))).items;
 const found=items.map(i=>L.fromGh(i,'lain')).filter(Boolean).map(x=>safe(x)).filter(Boolean);
-found.forEach(x=>extra.set(x.n,x));hits.set(q,new Set(found.map(x=>x.n)));merge(D,found);
-setLive(found.length?`Ditemukan ${found.length} repo dari GitHub.`:'Tidak ada repo di GitHub yang cocok.');draw()}
+found.forEach(x=>extra.set(x.n,x));hits.set(q,new Set(found.map(x=>x.n)));merge(D,found);draw();const hid=found.length-list().filter(r=>hits.get(q).has(r.n)).length;
+if(F.q.trim().toLowerCase().slice(0,100)===q)setLive(!found.length?'Tidak ada repo di GitHub yang cocok.':hid?`Ditemukan ${found.length} repo, ${hid} tersembunyi oleh filter.`:`Ditemukan ${found.length} repo dari GitHub.`)}
 catch(x){setLive(/40[39]|429/.test(x.message)?'Batas pencarian GitHub tercapai. Coba lagi sekitar 1 menit.':'Pencarian GitHub gagal: '+(x.name==='AbortError'?'koneksi lambat':x.message))}
 finally{liveBusy.delete(q)}};
 document.addEventListener('click',ev=>{const t=ev.target,g=s=>t.closest(s);let b;
+if(g('[data-cf]'))return cp(st.f.filter(n=>/^[\w-]+\/[\w.-]+$/.test(n)).map(n=>'https://github.com/'+n).join('\n'));
 if(g('[data-live]'))return liveSearch(F.q,true);
 if(g('[data-retry]')){fail=0;ghNext=0;$('#inf').textContent='Memuat ulang…';return load()}
 if(g('[data-reset]')){Object.assign(F,{q:'',col:'all',cat:'all',lg:'',rg:'0-1e9',lim:24});$('#q').value=$('#lg').value='';$('#rg').value='0-1e9';return draw()}
@@ -121,4 +122,10 @@ $('#tg').onclick=()=>{const t=th()==='dark'?'light':'dark';R.dataset.theme=t;st.
 const sv=()=>{$('#g').classList.toggle('ls',!!st.v);$('#vw').innerHTML=ic(st.v?'grid':'list')};$('#vw').onclick=()=>{st.v=st.v?0:1;save();sv()};sv();
 addEventListener('hashchange',route);addEventListener('online',()=>{fail=0;load()});
 try{const c=JSON.parse(localStorage.getItem(CK));if(c&&c.a.length){merge(D,c.a);stamp=c.t||'';meta(stamp?3:2)}}catch(_){}
-draw();route();load();setInterval(()=>{if(!document.hidden)load(1)},12e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(1)});
+readUrl();draw();route();load();if(F.q&&list().length<5)liveSearch(F.q);
+addEventListener('scroll',()=>{$('#up').hidden=scrollY<900},{passive:true});$('#up').onclick=()=>scrollTo({top:0,behavior:'smooth'});
+function readUrl(){const p=new URLSearchParams(location.search),c=p.get('cat'),k=p.get('col'),l=(p.get('lg')||'').slice(0,40);
+F.q=(p.get('q')||'').slice(0,100);$('#q').value=F.q;if(c&&Object.hasOwn(CAT,c))F.cat=c;if(COLS.some(x=>x[0]===k))F.col=k;
+if(l){const s=$('#lg');if(![...s.options].some(o=>o.value===l))s.add(new Option(l));s.value=F.lg=l}}setInterval(()=>{if(!document.hidden)load(1)},12e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(1)});
+function writeUrl(){const p=new URLSearchParams();for(const[k,d]of[['q',''],['cat','all'],['col','all'],['lg','']])if(F[k]!==d)p.set(k,F[k]);
+try{history.replaceState(history.state,'',(p.size?'?'+p:location.pathname)+location.hash)}catch(_){}}
