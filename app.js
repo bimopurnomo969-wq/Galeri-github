@@ -137,6 +137,7 @@ try{const c=JSON.parse(localStorage.getItem(CK));if(c&&c.a.length){merge(D,c.a);
 readUrl();draw();route();load();if(F.q&&list().length<5)liveSearch(F.q);
 addEventListener('scroll',()=>{$('#up').hidden=scrollY<900},{passive:true});$('#up').onclick=()=>scrollTo({top:0,behavior:'smooth'});
 function readUrl(){const p=new URLSearchParams(location.search),c=p.get('cat'),k=p.get('col'),l=(p.get('lg')||'').slice(0,40);
+const hc=location.hash.match(/^#cat-(\w+)$/);if(hc&&Object.hasOwn(CAT,hc[1])){F.cat=hc[1];history.replaceState(null,'',location.pathname+location.search)}
 F.q=(p.get('q')||'').slice(0,100);$('#q').value=F.q;if(c&&Object.hasOwn(CAT,c))F.cat=c;if(COLS.some(x=>x[0]===k))F.col=k;
 if(l){const s=$('#lg');if(![...s.options].some(o=>o.value===l))s.add(new Option(l));s.value=F.lg=l}}setInterval(()=>{if(!document.hidden)load(1)},12e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(1)});
 function writeUrl(){const p=new URLSearchParams();for(const[k,d]of[['q',''],['cat','all'],['col','all'],['lg','']])if(F[k]!==d)p.set(k,F[k]);
