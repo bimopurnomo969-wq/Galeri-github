@@ -1,5 +1,6 @@
 create table if not exists public.repos (name text primary key);
 alter table public.repos add column if not exists description text not null default '', add column if not exists stars integer not null default 0, add column if not exists forks integer not null default 0, add column if not exists language text, add column if not exists topics text[] not null default '{}', add column if not exists pushed_at timestamptz, add column if not exists created_at timestamptz, add column if not exists license text, add column if not exists homepage boolean not null default false, add column if not exists category text not null default 'lain', add column if not exists synced_at timestamptz not null default now();
+alter table public.repos add column if not exists description_id text;
 create unique index if not exists repos_name_uq on public.repos (name);
 alter table public.repos enable row level security;
 revoke all on public.repos from anon, authenticated;
