@@ -73,3 +73,7 @@ r.g=g==='new'||g==='lain'?guessCat(r):g;return r}
 const toRow=r=>({name:r.n,description:r.d,stars:r.s,forks:r.f,language:r.l||null,topics:r.t||[],pushed_at:r.p,created_at:r.c,license:r.k||null,homepage:!!r.h,category:r.g||'lain',synced_at:new Date().toISOString()});
 const fromRow=x=>({n:x.name,d:x.description,s:x.stars,f:x.forks,l:x.language,t:x.topics||[],p:x.pushed_at,c:x.created_at,k:x.license,h:x.homepage?1:0,g:x.category});
 return{scoreRepo,idDesc,guessCat,clean,fromGh,toRow,fromRow,plan,pick,QUERIES,CYCLE,BAD}});
+// saring terjemahan mesin yang ngawur
+(typeof module==='object'&&module.exports?module.exports:NemuLib).okTr=(src,out)=>{if(!out)return false;if(src===out)return true;
+if(src.trim().split(/\s+/).length<5||out.length>src.length*2+30)return false;
+return![/[\w-]+\.(com|net|org|co|id)\b|@\w/i,/[,;!?-]{3,}|,\s*,|\.{4,}|,\./,/(?<!\p{L})(\p{L}{2,})(?:[\s,.]+\1(?!\p{L})){2,}/iu].some(p=>p.test(out)&&!p.test(src))};

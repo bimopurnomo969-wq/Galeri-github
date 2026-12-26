@@ -9,7 +9,7 @@ const W=[['Kesehatan',25,'Seberapa baru repo terakhir diperbarui.'],['Popularita
 let st={f:[],r:{}},cur='';try{Object.assign(st,JSON.parse(localStorage.getItem('nemu')||'{}'))}catch(_){}
 if(!Array.isArray(st.f))st.f=[];if(!st.r||typeof st.r!=='object')st.r={};if(st.th!=='dark'&&st.th!=='light')delete st.th;
 const num=v=>Math.max(0,Number(v)||0),str=v=>typeof v==='string'?v:'';
-const safe=r=>r&&/^[\w-]+\/[\w.-]+$/.test(r.n)?Object.assign(r,{d:str(r.d),s:num(r.s),f:num(r.f),l:str(r.l)||null,t:Array.isArray(r.t)?r.t.filter(x=>typeof x==='string'):[],p:str(r.p),c:str(r.c),k:str(r.k)||null,...(r.di!=null&&{di:str(r.di).slice(0,800)})}):null;
+const safe=r=>r&&/^[\w-]+\/[\w.-]+$/.test(r.n)?Object.assign(r,{d:str(r.d),s:num(r.s),f:num(r.f),l:str(r.l)||null,t:Array.isArray(r.t)?r.t.filter(x=>typeof x==='string'):[],p:str(r.p),c:str(r.c),k:str(r.k)||null,...(r.di!=null&&{di:!L.okTr||L.okTr(str(r.d),str(r.di))?str(r.di).slice(0,800):''})}):null;
 const save=()=>{try{localStorage.setItem('nemu',JSON.stringify(st))}catch(_){}};
 const $=s=>document.querySelector(s),e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const ic=(n,c='')=>`<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -80,7 +80,7 @@ const a=res.flatMap(x=>x.value||[]);if(!a.length)return;ghNext=Date.now()+36e5;m
 const load=async q=>{if(busy||(q&&Date.now()-last<6e4))return;busy=true;last=Date.now();
 try{const[top]=await api('select=synced_at&order=synced_at.desc&limit=1');if(!top)throw new Error('tabel masih kosong');
 if(stamp&&Date.parse(top.synced_at)-Date.parse(stamp)<3*36e5){why='';fail=0;if(src!==1)meta(1,Date.parse(stamp));return}
-const a=[];while(a.length<5000){const p=await api('select=*&order=stars.desc,name&limit=1000&offset='+a.length);if(!p.length)break;a.push(...p);
+const a=[];while(a.length<10000){const p=await api('select=*&order=stars.desc,name&limit=1000&offset='+a.length);if(!p.length)break;a.push(...p);
 if(!stamp&&a.length===p.length){merge(D0,conv(a));why='';show(1,top.synced_at)}}
 const rows=conv(a);merge(D0,rows);stamp=top.synced_at;keep(stamp,rows);why='';fail=0;show(1,stamp)}
 catch(x){why=x.name==='AbortError'?'koneksi terlalu lambat':x.name==='TypeError'?'tidak bisa dihubungi':x.message;

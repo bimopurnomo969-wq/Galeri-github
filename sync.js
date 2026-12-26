@@ -34,12 +34,13 @@ async function collect(){
   const todo=[];
   for(const r of rows.values()){const p=old.get(r.name);
     r.description_id=(p&&p.description===r.description&&p.description_id)||(indo(r.description)?r.description:null);
-    if(!r.description_id&&!foreign(r.description))todo.push(r)}
+    if(r.description_id&&!L.okTr(r.description,r.description_id))r.description_id=null;
+    if(!r.description_id&&!foreign(r.description)&&r.description.trim().split(/\s+/).length>=5)todo.push(r)}
   try{
     const{pipeline,env}=await import('@huggingface/transformers');env.cacheDir='.hf';
     const tr=await pipeline('translation','Xenova/opus-mt-en-id',{dtype:'q8'}),list=todo.slice(0,3000),t0=Date.now();let n=0;
-    for(let i=0;i<list.length&&Date.now()-t0<8*6e4;i+=16){const b=list.slice(i,i+16),out=await tr(b.map(r=>r.description),{max_new_tokens:256});n+=b.length;
-      b.forEach((r,j)=>{const t=out[j].translation_text.trim();if(t&&t.length<r.description.length*2.5+40&&!/(\S+)(\s+\1){3}/i.test(t))r.description_id=t})}
+    for(let i=0;i<list.length&&Date.now()-t0<8*6e4;i+=16){const b=list.slice(i,i+16),out=await tr(b.map(r=>r.description),{max_new_tokens:256,no_repeat_ngram_size:3});n+=b.length;
+      b.forEach((r,j)=>{const t=out[j].translation_text.trim();if(L.okTr(r.description,t))r.description_id=t})}
     say('notice','Diterjemahkan '+n+' deskripsi')
   }catch(e){say('warning','Terjemahan dilewati: '+e.message.slice(0,150))}
   fs.writeFileSync('rows.json',JSON.stringify([...rows.values()]));say('notice','Terkumpul '+rows.size+' repo')}
