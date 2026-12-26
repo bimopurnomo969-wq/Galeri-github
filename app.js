@@ -1,699 +1,144 @@
-'use strict';
-// ISI 3 NILAI INI (hanya anon key, JANGAN service_role)
-const SB_URL = 'https://mlxwaxjkwmitpgzqshie.supabase.co', SB_KEY = 'sb_publishable_mCBzyoMNTLcXJ_9LvI-ZVQ_PzvVVtW6', TS_KEY = 'TURNSTILE_SITE_KEY';
-const SITE = 'https://chronoxstar-dev.my.id';
-const cpath = () => location.pathname.replace(/^\/index\.php/, '').replace(/(.)\/$/, '$1') || '/';
-const sb = supabase.createClient(SB_URL, SB_KEY);
-const $ = s => document.querySelector(s);
-const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-const link = (x, h, c) => { const a = el('a', c, x); a.href = h; a.dataset.l = 1; return a; };
-const fmt = d => d ? new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-const okImg = u => { try { return typeof u === 'string' && new URL(u).protocol === 'https:'; } catch (e) { return false; } };
-const okSeg = s => /^[a-z0-9-]{1,80}$/.test(s);
-const app = $('#app');
-let me = null, cats = [], conf = {};
-const SKINS = [['classic', 'Klasik'], ['manga', 'Manga'], ['brutal', 'Neo-Brutal']];
-const setSkin = k => {
-  const h = document.documentElement; h.dataset.skin = k; h.toggleAttribute('data-bold', k !== 'classic');
-  try { localStorage.setItem('skin', k); } catch (e) { }
-  document.querySelectorAll('.skin .btn').forEach(b => b.classList.toggle('on', b.dataset.k === k));
-};
-function skinBox() {
-  const d = el('div', 'skin'); d.append(el('p', 'muted', 'Tampilan situs'));
-  SKINS.forEach(([k, t]) => { const b = el('button', 'btn out', t); b.dataset.k = k; b.type = 'button'; b.onclick = () => setSkin(k); d.append(b, ' '); });
-  return d;
-}
-
-DOMPurify.addHook('afterSanitizeAttributes', n => {
-  if (n.tagName === 'A') { n.setAttribute('rel', 'noopener noreferrer nofollow ugc'); n.setAttribute('target', '_blank'); }
-});
-const clean = md => DOMPurify.sanitize(marked.parse(md, { mangle: false, headerIds: false }),
-  { ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'p', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'em', 'strong', 'del', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td'], ALLOWED_ATTR: ['href', 'title', 'src', 'alt'], ALLOW_DATA_ATTR: false, ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|\/)/i });
-
-let rid = 0;
-const guard = fn => { let b = false; return async (...a) => { if (b) return; b = true; try { return await fn(...a); } finally { b = false; } }; };
-const onSubmit = fn => { const g = guard(fn); return ev => { ev.preventDefault(); return g(ev); }; };
-const embed = h => h.replace(/<p>\{\{youtube:([A-Za-z0-9_-]{11})\}\}<\/p>/g, '<div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/$1" title="Video YouTube" loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>');
-const errTxt = e => (me && me.role === 'admin' ? (e.code ? e.code + ': ' : '') + String(e.message || '').slice(0, 120) : (e.code ? 'kode ' + e.code : ''));
-const clearDrafts = () => { try { Object.keys(localStorage).filter(k => k.startsWith('draft:')).forEach(k => localStorage.removeItem(k)); } catch (e) { } };
-const imgPaths = p => { const out = new Set(), re = new RegExp(SB_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/storage/v1/object/public/covers/([A-Za-z0-9_./-]+)', 'g'); for (const t of [p.image_url || '', p.body || '']) { let m; while ((m = re.exec(t))) out.add(m[1]); } return [...out]; };
-const delPost = async id => { const { data } = await sb.from('posts').select('body,image_url').eq('id', id).maybeSingle(); const { error } = await sb.from('posts').delete().eq('id', id); if (!error && data) { const ps = imgPaths(data); if (ps.length) { try { await sb.storage.from('covers').remove(ps); } catch (e) { } } } return { error }; };
-const vid = () => { try { let v = localStorage.getItem('vid'); if (!v) { v = crypto.randomUUID(); localStorage.setItem('vid', v); } return v; } catch (e) { return ''; } };
-const go = p => { if (p === location.pathname + location.search) return; history.pushState(null, '', p); route(); };
-async function loadCats() {
-  let q = await sb.from('categories').select('id,slug,name,sort').order('sort').order('name');
-  if (q.error) q = await sb.from('categories').select('id,slug,name').order('name');
-  cats = q.data || [];
-}
-async function loadConf() {
-  const { data } = await sb.from('site_settings').select('key,value');
-  conf = Object.fromEntries((data || []).map(x => { let v = x.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = {}; } } return [x.key, v && typeof v === 'object' ? v : {}]; }));
-  const a = $('#ann'), t = conf.announcement && conf.announcement.on && conf.announcement.text;
-  a.hidden = !t; a.textContent = t || '';
-}
-document.addEventListener('click', e => {
-  const a = e.target.closest('a[data-l]');
-  if (a) { e.preventDefault(); $('#menu').hidden = true; go(a.getAttribute('href')); }
-});
-$('#burger').onclick = () => { const m = $('#menu'); m.hidden = !m.hidden; };
-addEventListener('popstate', route);
-
-function noidx() { $('meta[name=robots]').setAttribute('content', 'noindex,nofollow'); }
-function seo(t, d, img, ld) {
-  document.title = t === 'Beranda' ? 'ChronoxStar Blog: esai, berita, dan gagasan' : t + ' | ChronoxStar Blog';
-  $('meta[name=robots]').setAttribute('content', 'index,follow');
-  const set = (s, a, v) => { const m = $(s); if (m) m.setAttribute(a, v); };
-  set('meta[name=description]', 'content', d);
-  set('link[rel=canonical]', 'href', SITE + cpath());
-  set('meta[property="og:title"]', 'content', t);
-  set('meta[property="og:description"]', 'content', d);
-  set('meta[property="og:image"]', 'content', img || SITE + '/og.png');
-  $('#ld').textContent = JSON.stringify(ld || { '@context': 'https://schema.org', '@type': 'WebSite', name: 'ChronoxStar Blog', url: SITE + '/' });
-}
-
-async function who() {
-  const { data: { session } } = await sb.auth.getSession();
-  me = null;
-  if (session) {
-    const rp = await sb.rpc('my_profile');
-    if (!rp.error) me = (rp.data && rp.data[0]) || null;
-    else { const q = await sb.from('profiles').select('id,name,role').eq('id', session.user.id).maybeSingle(); me = q.data; }
-  }
-  if (me) { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', me.id).eq('status', 'rejected'); me.rej = count || 0; }
-  if (me && me.role === 'admin') { const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('status', 'pending'); me.pend = count || 0; }
-  const m = $('#menu'); m.replaceChildren();
-  const custom = ((conf.menu && conf.menu.items) || []).filter(x => x && /^(\/(?!\/)|https:\/\/)/.test(String(x.h)));
-  const base = custom.length ? custom.map(x => [String(x.t), String(x.h)]) : [['Beranda', '/'], ...cats.map(c => [c.name, '/' + c.slug])];
-  [...base, ['Kirim artikel', '/kirim'], ...(me ? [['Artikel saya' + (me.rej ? ` (${me.rej} ditolak)` : ''), '/saya']] : []), ['Tentang', '/tentang']]
-    .forEach(([t, h]) => m.append(/^https:/.test(h) ? ext(t, h) : link(t, h)));
-  if (me && me.role === 'admin') m.append(link('Dasbor admin' + (me.pend ? ` (${me.pend} menunggu)` : ''), '/admin'));
-  m.append(skinBox()); setSkin(document.documentElement.dataset.skin || 'classic');
-  if (me) {
-    const b = el('button', 'btn out', 'Keluar (' + me.name + ')');
-    b.onclick = guard(async () => { await sb.auth.signOut(); clearDrafts(); $('#menu').hidden = true; await who(); go('/'); });
-    m.append(b);
-  } else m.append(link('Masuk atau daftar', '/login', 'btn'));
-}
-
-function card(p) {
-  const a = el('article', 'card');
-  if (okImg(p.image_url)) { const i = el('img'); i.src = p.image_url; i.alt = p.title; i.loading = 'lazy'; a.append(i); }
-  const h = el('h3'); h.append(link(p.title, `/${p.categories.slug}/${p.slug}`));
-  a.append(el('span', 'tag', p.categories.name + (p.pinned ? ' · Disematkan' : '')), h, el('p', 'muted', p.profiles?.name || 'Anonim'),
-    el('p', null, p.excerpt || ''), el('p', 'muted', `${p.views} dibaca · ${fmt(p.published_at)}`));
-  return a;
-}
-
-async function home(cat) {
-  const c = cat && cats.find(x => x.slug === cat);
-  if (cat && !c) return notFound();
-  seo(c ? c.name : 'Beranda', c ? `Artikel kategori ${c.name} di ChronoxStar Blog.` : 'ChronoxStar Blog: ruang esai, berita, dan gagasan dari berbagai bidang.');
-  app.replaceChildren();
-  let term = '', ord = 'published_at', tm, lt = 0;
-  const hero = el('section', 'hero'); hero.append(el('h1', null, c ? c.name : 'ChronoxStar Blog'),
-    el('p', null, c ? 'Artikel dalam kategori ini.' : 'Esai, berita, dan gagasan. Baca, diskusikan, dan kirim tulisanmu.'));
-  const si = el('input', 'search'); si.type = 'search'; si.placeholder = 'Cari artikel…'; si.maxLength = 60; si.setAttribute('aria-label', 'Cari artikel');
-  const chips = el('nav', 'chips');
-  [['Semua', '/'], ...cats.map(x => [x.name, '/' + x.slug])].forEach(([t, h]) => { const a = link(t, h); if (h === (c ? '/' + c.slug : '/')) a.className = 'on'; chips.append(a); });
-  hero.append(...(conf.home && conf.home.search === false ? [] : [si]), ...(conf.home && conf.home.chips === false ? [] : [chips]));
-  si.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { term = si.value.replace(/[%_\\,()*]/g, ' ').trim(); load(ord); }, 300); };
-  const tabs = el('div', 'tabs'), list = el('div', 'grid');
-  app.append(hero, tabs, list);
-  async function load(order) {
-    const t = ++lt;
-    list.replaceChildren(el('p', 'muted', 'Memuat…'));
-    let q = sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,pinned,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
-      .eq('status', 'published').order('pinned', { ascending: false }).order(order, { ascending: false }).limit(30);
-    if (c) q = q.eq('categories.slug', c.slug);
-    if (term) q = q.ilike('title', '%' + term + '%');
-    const { data, error } = await q;
-    if (t !== lt) return;
-    list.replaceChildren();
-    if (error) return list.append(el('p', 'err', 'Gagal memuat artikel: ' + error.message + (SB_URL.includes('PROJECT_ID') ? ' (app.js belum diisi kunci Supabase)' : '')));
-    if (!data.length) return list.append(el('p', 'muted', 'Belum ada artikel. Jadilah yang pertama menulis.'));
-    data.forEach((p, i) => { const k = card(p); if (!i && !term && order === 'published_at') k.classList.add('feat'); list.append(k); });
-  }
-  [['Terbaru', 'published_at'], ['Terpopuler', 'views']].forEach(([t, o], i) => {
-    const b = el('button', i ? '' : 'on', t);
-    b.onclick = () => { tabs.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); ord = o; load(o); };
-    tabs.append(b);
-  });
-  load('published_at');
-}
-
-function notFound() {
-  seo('Tidak ditemukan', 'Halaman tidak ditemukan.'); noidx();
-  const w = el('div', 'nf'), k = el('div', 'nf-clock'); k.setAttribute('aria-hidden', 'true'); k.append(el('i'), el('b'));
-  w.append(k, el('h1', null, '404: halaman tidak ditemukan'), el('p', 'muted', 'Jarum jam menunjuk 4:04, tapi tulisan yang kamu cari tidak ada di sini.'), link('Ke beranda', '/', 'btn'));
-  app.replaceChildren(w);
-}
-
-async function article(cat, slug) {
-  const my = rid;
-  const { data: p } = await sb.from('posts').select('*,categories!inner(slug,name),profiles!posts_author_id_fkey(name,bio)')
-    .eq('slug', slug).eq('categories.slug', cat).maybeSingle();
-  if (my !== rid) return;
-  if (!p) return notFound();
-  if (p.status === 'published') sb.rpc('add_view', { pid: p.id, vid: vid() }).then(x => x.error ? sb.rpc('add_view', { pid: p.id }) : x).then(() => { }, () => { });
-  const desc = p.meta_description || p.excerpt || p.body.slice(0, 150).replace(/[#*_>`\[\]]/g, '');
-  seo(p.title, desc, okImg(p.image_url) ? p.image_url : null, {
-    '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, description: desc,
-    image: okImg(p.image_url) ? [p.image_url] : [SITE + '/og.png'], datePublished: p.published_at, dateModified: p.updated_at || p.published_at,
-    author: { '@type': 'Person', name: (p.profiles && p.profiles.name) || 'Anonim', ...(p.profiles && p.profiles.bio ? { description: p.profiles.bio } : {}) },
-    publisher: { '@type': 'Organization', name: 'ChronoxStar Blog', logo: { '@type': 'ImageObject', url: SITE + '/favicon-512.png' } },
-    mainEntityOfPage: SITE + cpath()
-  });
-  app.replaceChildren();
-  const w = el('div', 'art t-' + (['koran', 'majalah', 'catatan'].includes(p.theme) ? p.theme : 'default'));
-  w.append(el('span', 'tag', p.categories.name), el('h1', null, p.title),
-    el('p', 'muted', `${p.profiles?.name || 'Anonim'} · ${fmt(p.published_at)} · ${p.views} dibaca · ${Math.max(1, Math.ceil(p.body.split(/\s+/).length / 200))} menit baca`));
-  if (okImg(p.image_url)) { const i = el('img', 'cover'); i.src = p.image_url; i.alt = p.image_alt || p.title; w.append(i); }
-  const body = el('div', 'prose'); body.innerHTML = embed(clean(p.body));
-  const hh = [...body.querySelectorAll('h2,h3')];
-  if (hh.length >= 3) {
-    const det = el('details', 'toc'), ul = el('ul'); det.append(el('summary', null, 'Daftar isi'), ul);
-    hh.forEach((h, i) => { h.id = 'bag-' + i; const li = el('li', h.tagName === 'H3' ? 'sub' : ''), a = el('a', null, h.textContent); a.href = '#bag-' + i; a.onclick = e => { e.preventDefault(); h.scrollIntoView({ behavior: 'smooth' }); }; li.append(a); ul.append(li); });
-    w.append(det);
-  }
-  w.append(body);
-
-  // like
-  const lk = el('button', 'btn out'), msg = el('p', 'err');
-  let liked = false, n = 0;
-  const draw = () => { lk.textContent = (liked ? 'Disukai' : 'Suka') + ` (${n})`; lk.className = 'btn' + (liked ? ' liked' : ' out'); };
-  const lc = await sb.rpc('like_count', { pid: p.id }); n = Number(lc.data) || 0;
-  if (me) { const { data } = await sb.from('likes').select('post_id').eq('post_id', p.id).eq('user_id', me.id).maybeSingle(); liked = !!data; }
-  draw();
-  if (my !== rid) return;
-  lk.onclick = async () => {
-    if (!me) return go('/login');
-    lk.disabled = true;
-    const r = liked ? await sb.from('likes').delete().eq('post_id', p.id).eq('user_id', me.id) : await sb.from('likes').insert({ post_id: p.id });
-    if (!r.error) { liked = !liked; n += liked ? 1 : -1; draw(); } else msg.textContent = 'Gagal menyimpan like.';
-    lk.disabled = false;
-  };
-  const sh = el('button', 'btn out', 'Bagikan');
-  sh.onclick = async () => { const u = SITE + cpath(); try { if (navigator.share) await navigator.share({ title: p.title, url: u }); else { await navigator.clipboard.writeText(u); sh.textContent = 'Tautan disalin'; } } catch (e) { } };
-  if (p.profiles && p.profiles.bio) { const ab = el('aside', 'author'); ab.append(el('strong', null, 'Tentang penulis: ' + p.profiles.name), el('p', 'muted', p.profiles.bio)); w.append(ab); }
-  w.append(el('hr'), lk, ' ', sh, msg);
-
-  // komentar
-  const cw = el('section'); cw.append(el('h2', null, 'Komentar'));
-  async function comments() {
-    cw.querySelectorAll('.cm').forEach(x => x.remove());
-    const { data } = await sb.from('comments').select('id,body,created_at,user_id,profiles!comments_user_id_fkey(name)').eq('post_id', p.id).order('created_at');
-    (data || []).forEach(c => {
-      const d = el('div', 'cm'); d.append(el('strong', null, c.profiles?.name || 'Anonim'), el('span', 'muted', ' · ' + fmt(c.created_at)), el('p', null, c.body));
-      if (me && (me.role === 'admin' || me.id === c.user_id)) {
-        const x = el('button', 'btn out', 'Hapus');
-        x.onclick = guard(async () => { await sb.from('comments').delete().eq('id', c.id); comments(); });
-        d.append(x);
-      }
-      if (me && me.id !== c.user_id) {
-        const rp = el('button', 'btn out', 'Laporkan');
-        rp.onclick = guard(async () => {
-          const why = prompt('Alasan melaporkan (singkat):', ''); if (why === null) return;
-          const { error } = await sb.from('reports').insert({ comment_id: c.id, reason: why.trim().slice(0, 200) || null });
-          rp.textContent = error ? (error.code === '23505' ? 'Sudah dilaporkan' : 'Gagal melapor') : 'Terima kasih'; rp.disabled = true;
-        });
-        d.append(' ', rp);
-      }
-      cw.append(d);
-    });
-  }
-  if (conf.comments && conf.comments.on === false) cw.append(el('p', 'muted', 'Komentar sedang dinonaktifkan.'));
-  else if (me) {
-    const f = el('form', 'box'), t = el('textarea'), e = el('p', 'err');
-    t.maxLength = 1000; t.required = true; t.placeholder = 'Tulis komentar…';
-    f.append(t, el('button', 'btn', 'Kirim komentar'), e);
-    f.onsubmit = onSubmit(async ev => {
-      e.textContent = '';
-      if (!t.value.trim()) { e.textContent = 'Komentar tidak boleh kosong.'; return; }
-      const { error } = await sb.from('comments').insert({ post_id: p.id, body: t.value.trim() });
-      if (error) e.textContent = error.message.includes('cepat') ? 'Terlalu cepat, coba lagi sebentar.' : error.message.includes('dibatasi') ? 'Komentarmu sedang dibatasi oleh admin.' : error.message.includes('dinonaktifkan') ? 'Komentar sedang dinonaktifkan.' : error.message.includes('diperbolehkan') ? 'Komentar mengandung kata yang tidak diperbolehkan.' : /sequence/i.test(error.message) ? (me && me.role === 'admin' ? 'Izin komentar di database belum lengkap. Jalankan upgrade6.sql.' : 'Komentar belum bisa dikirim. Hubungi admin.') : (error.code === '42501' || /row-level/i.test(error.message)) ? 'Komentar ditolak. Pastikan email sudah dikonfirmasi, akunmu tidak diblokir, dan artikel sudah terbit.' : 'Komentar gagal dikirim' + (errTxt(error) ? ' (' + errTxt(error) + ')' : '') + '.';
-      else { t.value = ''; comments(); }
-    });
-    cw.append(f);
-  } else cw.append(link('Masuk untuk berkomentar', '/login', 'btn out'));
-  w.append(cw); app.append(w); comments();
-  const { data: rel } = await sb.from('posts').select('title,slug,excerpt,image_url,views,published_at,categories!inner(slug,name),profiles!posts_author_id_fkey(name)')
-    .eq('status', 'published').eq('categories.slug', cat).neq('id', p.id).order('published_at', { ascending: false }).limit(3);
-  if (rel && rel.length) { const rs = el('section'), g = el('div', 'grid'); rs.append(el('h2', null, 'Baca juga')); rel.forEach(x => g.append(card(x))); rs.append(g); w.append(rs); }
-}
-
-function field(label, node) { const l = el('label', null, label); l.append(node); return l; }
-function captcha(box) {
-  if (!window.turnstile || TS_KEY.startsWith('TURNSTILE')) return () => undefined;
-  const d = el('div'); box.append(d); const id = turnstile.render(d, { sitekey: TS_KEY });
-  return () => turnstile.getResponse(id);
-}
-
-function auth() {
-  seo('Masuk', 'Masuk atau daftar ke ChronoxStar Blog.'); noidx();
-  app.replaceChildren();
-  const f = el('form', 'box'), msg = el('p', 'err');
-  const em = el('input'); em.type = 'email'; em.required = true; em.autocomplete = 'email';
-  const pw = el('input'); pw.type = 'password'; pw.required = true; pw.minLength = 8; pw.autocomplete = 'current-password';
-  const nm = el('input'); nm.maxLength = 60; nm.autocomplete = 'name';
-  const tok = captcha(f);
-  const bi = el('button', 'btn', 'Masuk'), bu = el('button', 'btn out', 'Daftar'); bi.type = bu.type = 'button';
-  [em, pw].forEach(x => x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bi.click(); } }));
-  f.append(el('h1', null, 'Masuk atau daftar'), field('Email', em), field('Kata sandi (min. 8 karakter)', pw), field('Nama tampilan (untuk pendaftaran)', nm), bi, bu, msg, (() => { const p = el('p', 'muted', 'Dengan masuk, kamu menyetujui '); p.append(link('Kebijakan Privasi', '/privasi')); return p; })());
-  const run = guard(async fn => {
-    msg.className = 'err'; msg.textContent = '';
-    const captchaToken = tok();
-    const { error } = await fn(captchaToken);
-    if (error) { const m = error.message || ''; msg.textContent = (/confirm/i.test(m) ? 'Email belum dikonfirmasi. Cek kotak masuk atau folder spam.' : /invalid login/i.test(m) ? 'Email atau kata sandi salah.' : /captcha/i.test(m) ? 'Verifikasi CAPTCHA gagal. Matikan CAPTCHA di Supabase atau isi TS_KEY.' : 'Gagal masuk.'); if (window.turnstile) turnstile.reset(); return false; }
-    return true;
-  });
-  bi.onclick = async () => { if (!em.value.trim() || !pw.value) { msg.className = 'err'; msg.textContent = 'Isi email dan kata sandi.'; return; } if (await run(t => sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value, options: { captchaToken: t } }))) { await who(); if (!me) { msg.className = 'err'; msg.textContent = 'Berhasil masuk, tetapi profil akunmu belum ada di database. Jalankan skrip pembuat profil di SQL Editor.'; return; } go('/'); } };
-  bu.onclick = async () => {
-    if (!em.checkValidity() || !pw.checkValidity()) return em.reportValidity() && pw.reportValidity();
-    if (await run(t => sb.auth.signUp({ email: em.value.trim(), password: pw.value, options: { data: { name: nm.value.trim() }, captchaToken: t, emailRedirectTo: location.origin + '/verifikasi' } })))
-    { msg.className = 'ok'; msg.textContent = 'Berhasil. Kami mengirim email konfirmasi. Klik tautannya dulu, baru bisa masuk dan menulis.'; }
-  };
-  app.append(f);
-}
-
-const ext = (t, h) => { const a = el('a', null, t); a.href = h; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
-function about() {
-  seo('Tentang', 'Tujuan ChronoxStar Blog dan cara menghubungi pembuatnya.');
-  app.replaceChildren();
-  const w = el('div', 'art'), ul = (items) => { const u = el('ul', 'prose'); items.forEach(x => u.append(el('li', null, x))); return u; };
-  const c = el('p', 'prose');
-  c.append('WhatsApp: ', ext('+62 831-8914-1345', 'https://wa.me/6283189141345'), el('br'), 'Instagram: ', ext('@chronoxstar', 'https://www.instagram.com/chronoxstar/'));
-  w.append(el('h1', null, 'Tentang ChronoxStar Blog'),
-    el('p', 'prose', 'ChronoxStar Blog adalah ruang terbuka untuk esai, berita, dan gagasan. Tulisan di sini dibaca, didiskusikan, dan dibagikan dengan tenang.'),
-    el('h2', null, 'Tujuan'),
-    ul(['Menyediakan bacaan yang rapi dan nyaman dibuka dari ponsel.', 'Memberi ruang bagi siapa pun untuk menulis. Artikel member ditinjau admin sebelum terbit.', 'Menjaga diskusi tetap santun lewat komentar yang dimoderasi.']),
-    el('h2', null, 'Pedoman menulis'),
-    ul(['Tulisan orisinal dan menyebut sumber bila mengutip.', 'Tidak memuat SARA, ujaran kebencian, atau spam.', 'Admin dapat menolak atau menghapus artikel dan komentar yang melanggar.']),
-    el('h2', null, 'Hubungi pembuat'), c);
-  app.append(w);
-}
-
-async function shrink(file) {
-  if (!file.type.startsWith('image/')) throw new Error('File harus berupa gambar (JPG, PNG, atau WebP).');
-  if (file.size > 30 * 1024 * 1024) throw new Error('Foto terlalu besar (lebih dari 30 MB).');
-  let bmp;
-  try { bmp = await createImageBitmap(file); } catch (e) { throw new Error('Foto tidak bisa dibaca. Coba foto JPG atau PNG lain.'); }
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
-  for (let q = 0.86; q > 0.4; q -= 0.12) {
-    const b = await new Promise(res => c.toBlob(res, 'image/jpeg', q));
-    if (b && b.size <= 1900000) return b;
-  }
-  throw new Error('Foto masih terlalu besar setelah diperkecil. Pilih foto lain.');
-}
-async function upImg(file, pre) {
-  const blob = pre || await shrink(file);
-  const path = `${me.id}/${crypto.randomUUID()}.jpg`;
-  const { error } = await sb.storage.from('covers').upload(path, blob, { contentType: 'image/jpeg' });
-  if (error) throw new Error(/row-level|policy|violates|not allowed/i.test(error.message) ? 'Foto ditolak. Pastikan email sudah dikonfirmasi dan akunmu tidak diblokir.' : 'Foto gagal diunggah' + (errTxt(error) ? ': ' + errTxt(error) : '. Coba lagi.'));
-  return sb.storage.from('covers').getPublicUrl(path).data.publicUrl;
-}
-
-async function mine() {
-  if (!me) return go('/login');
-  seo('Artikel saya', 'Daftar artikelmu.'); noidx();
-  app.replaceChildren(); app.append(el('h1', null, 'Artikel saya'), link('Tulis artikel baru', '/kirim', 'btn'));
-  const pf = el('form', 'box'), pn = el('input'), pb = el('textarea'), pm = el('p', 'ok'), ps = el('button', 'btn', 'Simpan profil'); pn.maxLength = 60; pb.maxLength = 200; pn.value = me.name; ps.type = 'button';
-  sb.from('profiles').select('bio').eq('id', me.id).maybeSingle().then(({ data }) => { if (data && !pb.value) pb.value = data.bio || ''; });
-  ps.onclick = guard(async () => {
-    const name = pn.value.trim(); if (name.length < 2) { pm.className = 'err'; pm.textContent = 'Nama minimal 2 karakter.'; return; }
-    const { error } = await sb.from('profiles').update({ name, bio: pb.value.trim() || null }).eq('id', me.id);
-    pm.className = error ? 'err' : 'ok'; pm.textContent = error ? 'Gagal menyimpan profil.' : 'Profil tersimpan.'; if (!error) me.name = name;
-  });
-  pf.append(el('h2', null, 'Profil penulis'), field('Nama tampilan', pn), field('Bio singkat (maks. 200 karakter, tampil di artikelmu)', pb), ps, pm);
-  app.append(pf);
-  const { data, error } = await sb.from('posts').select('id,title,slug,status,views,review_note,categories(slug)').eq('author_id', me.id).order('created_at', { ascending: false });
-  if (error) return app.append(el('p', 'err', 'Gagal memuat.'));
-  if (!data.length) return app.append(el('p', 'muted', 'Belum ada artikel.'));
-  const lbl = { published: 'Terbit', pending: 'Menunggu tinjauan admin', draft: 'Draf', rejected: 'Ditolak admin' };
-  data.forEach(p => {
-    const d = el('div', 'cm'), t = el('strong');
-    if (p.status === 'published') t.append(link(p.title, `/${p.categories.slug}/${p.slug}`)); else t.textContent = p.title;
-    d.append(t, el('p', 'muted', `${lbl[p.status]} · ${p.views} dibaca`));
-    if (p.status === 'rejected') d.append(el('p', 'err', 'Alasan penolakan: ' + (p.review_note || 'tidak dicantumkan') + '. Perbaiki lewat Edit lalu kirim ulang.'));
-    if (p.status !== 'published') {
-      const e = el('button', 'btn out', 'Edit'), x = el('button', 'btn out', 'Hapus');
-      e.onclick = () => go('/kirim/' + p.id);
-      x.onclick = guard(async () => { if (confirm('Hapus artikel ini?')) { await delPost(p.id); mine(); } });
-      d.append(e, ' ', x);
-    }
-    app.append(d);
-  });
-}
-
-async function editor(id) {
-  if (!me) return go('/login');
-  seo('Kirim artikel', 'Tulis dan kirim artikel ke ChronoxStar Blog.'); noidx();
-  let post = null;
-  if (id) { const { data } = await sb.from('posts').select('*').eq('id', id).maybeSingle(); if (!data) return notFound(); post = data; }
-  const admin = me.role === 'admin';
-  app.replaceChildren();
-  if (post && post.status === 'published' && !admin) return app.append(el('p', 'err', 'Artikel yang sudah terbit hanya bisa diubah admin.'));
-  const f = el('form', 'box'), msg = el('p', 'err');
-  const ti = el('input'); ti.required = true; ti.minLength = 3; ti.maxLength = 160;
-  const ct = el('select'); cats.forEach(c => { const o = el('option', null, c.name); o.value = c.id; ct.append(o); });
-  const ex = el('textarea'); ex.maxLength = 300;
-  const bd = el('textarea', 'big'); bd.required = true; bd.maxLength = 50000;
-  // ---- editor teks: toolbar, pratinjau, simpan otomatis, seret-lepas foto
-  const edBox = el('div', 'ed'), ban = el('p', 'ok'), tabs2 = el('div', 'tabs'), bar = el('div', 'tb'), pvBody = el('div', 'ed-pv'), cnt = el('p', 'muted'), auto = el('button', 'btn out', 'Isi ringkasan dan deskripsi dari paragraf awal');
-  const dkey = 'draft:' + (post ? post.id : 'new'); let dirty = false;
-  const getDraft = () => { try { return JSON.parse(localStorage.getItem(dkey) || 'null'); } catch (e) { return null; } };
-  const putDraft = () => { try { localStorage.setItem(dkey, JSON.stringify({ t: ti.value, b: bd.value, e: ex.value, m: mdesc.value, k: kw.value, ts: Date.now() })); } catch (e) { } };
-  const ins = (before, after = '', ph = '') => {
-    bd.focus();
-    const a = bd.selectionStart, b = bd.selectionEnd, sel = bd.value.slice(a, b) || ph, txt = before + sel + after;
-    if (!document.execCommand('insertText', false, txt)) bd.setRangeText(txt, a, b, 'end');
-    bd.setSelectionRange(a + before.length, a + before.length + sel.length);
-    bd.dispatchEvent(new Event('input'));
-  };
-  const line = p => { bd.focus(); const a = bd.value.lastIndexOf('\n', bd.selectionStart - 1) + 1; bd.setSelectionRange(a, a); ins(p); };
-  const delImg = () => {
-    const v = bd.value, c = bd.selectionStart, a = v.lastIndexOf('\n', c - 1) + 1; let e = v.indexOf('\n', c); if (e < 0) e = v.length;
-    if (!/!\[[^\]]*\]\([^)]*\)/.test(v.slice(a, e))) return alert('Letakkan kursor pada baris foto yang ingin dihapus.');
-    const z = Math.min(v.length, e + 1); bd.focus(); bd.setSelectionRange(a, z);
-    if (!document.execCommand('delete')) bd.setRangeText('', a, z, 'end');
-    bd.dispatchEvent(new Event('input'));
-  };
-  const tools = [['H2', () => line('## ')], ['H3', () => line('### ')], ['B', () => ins('**', '**', 'tebal')], ['I', () => ins('*', '*', 'miring')],
-    ['Tautan', () => { const u = prompt('Alamat tautan (https://…):', 'https://'); if (u && /^https?:\/\//.test(u)) ins('[', '](' + u + ')', 'teks tautan'); }],
-    ['• Daftar', () => line('- ')], ['1. Daftar', () => line('1. ')], ['Kutipan', () => line('> ')], ['Garis', () => ins('\n\n---\n\n')],
-    ['Video', () => { const u = prompt('Tempel link YouTube:', ''), m = u && u.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/); if (m) ins('\n\n{{youtube:' + m[1] + '}}\n\n'); else if (u) alert('Link YouTube tidak dikenali.'); }],
-    ['Foto', () => bi.click()], ['Hapus foto', delImg]];
-  tools.forEach(([t, fn]) => { const b = el('button', 'btn out', t); b.type = 'button'; b.onclick = fn; bar.append(b); });
-  const tw = el('button', 'on', 'Tulis'), tp = el('button', '', 'Pratinjau'); tw.type = tp.type = 'button'; tabs2.append(tw, tp);
-  const show = pvw => {
-    tw.classList.toggle('on', !pvw); tp.classList.toggle('on', !!pvw); bd.hidden = bar.hidden = !!pvw; pvBody.hidden = !pvw;
-    if (pvw) { pvBody.className = 'ed-pv art t-' + th.value; const pr = el('div', 'prose'); pr.innerHTML = embed(clean(bd.value)); pvBody.replaceChildren(el('h1', null, ti.value || 'Judul artikel'), pr); }
-  };
-  tw.onclick = () => show(false); tp.onclick = () => show(true); pvBody.hidden = true; bd.addEventListener('invalid', () => show(false));
-  const upd = () => { const n = bd.value.trim().split(/\s+/).filter(Boolean).length; cnt.textContent = `${n} kata · ±${Math.max(1, Math.ceil(n / 200))} menit baca · ${bd.value.length}/50000 karakter`; };
-  auto.type = 'button';
-  auto.onclick = () => {
-    const p = (bd.value.split(/\n\s*\n/).find(x => x.trim() && !/^(#|!|\{\{|>|-|\d+\.)/.test(x.trim())) || '').replace(/[*_`>#\[\]]|\(https?:[^)]*\)/g, '').replace(/\s+/g, ' ').trim();
-    if (!p) return; if (!ex.value) ex.value = p.slice(0, 280); if (!mdesc.value) mdesc.value = p.slice(0, 155); seoCheck();
-  };
-  const dropImg = async file => {
-    msg.className = 'muted'; msg.textContent = 'Mengunggah foto…';
-    try { const u = await upImg(file); ins('\n![Deskripsi foto](' + u + ')\n'); msg.textContent = 'Foto disisipkan. Ganti "Deskripsi foto" dengan penjelasan singkat.'; }
-    catch (e) { msg.className = 'err'; msg.textContent = e.message; }
-  };
-  bd.addEventListener('drop', e => { const x = e.dataTransfer && e.dataTransfer.files[0]; if (x && x.type.startsWith('image/')) { e.preventDefault(); dropImg(x); } });
-  bd.addEventListener('paste', e => { const x = e.clipboardData && [...e.clipboardData.files][0]; if (x && x.type.startsWith('image/')) { e.preventDefault(); dropImg(x); } });
-  bd.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey)) return; const k = e.key.toLowerCase();
-    if (k === 'b') { e.preventDefault(); ins('**', '**', 'tebal'); } else if (k === 'i') { e.preventDefault(); ins('*', '*', 'miring'); } else if (k === 'k') { e.preventDefault(); tools[4][1](); }
-  });
-  edBox.append(ban, tabs2, bar, bd, pvBody, cnt, auto, el('p', 'muted', 'Tips: tekan Ctrl+B, Ctrl+I, atau Ctrl+K. Seret foto ke kotak tulis atau tempel dari clipboard. Draf tersimpan otomatis di perangkat ini.'));
-  const fi = el('input'); fi.type = 'file'; fi.accept = 'image/*';
-  const bi = el('input'); bi.type = 'file'; bi.accept = 'image/*';
-  const st = el('select'); [['published', 'Terbitkan'], ['draft', 'Simpan draf']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; st.append(o); });
-  const kw = el('input'); kw.maxLength = 60;
-  const mdesc = el('textarea'); mdesc.maxLength = 170;
-  const ia = el('input'); ia.maxLength = 150;
-  const lk = el('input'); lk.type = 'url'; lk.placeholder = 'https://i.ibb.co/…';
-  const th = el('select'); [['default', 'Standar'], ['koran', 'Koran (serif, rapi)'], ['majalah', 'Majalah (judul besar)'], ['catatan', 'Catatan (monospace)']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; th.append(o); });
-  const ck = el('ul', 'ck'), sch = el('input'); sch.type = 'datetime-local';
-  if (post) { ti.value = post.title; ct.value = post.category_id; ex.value = post.excerpt || ''; bd.value = post.body; st.value = post.status === 'draft' ? 'draft' : 'published'; kw.value = post.kw || ''; mdesc.value = post.meta_description || ''; ia.value = post.image_alt || ''; th.value = post.theme || 'default'; }
-  if (post && post.published_at) { const d = new Date(post.published_at); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); sch.value = d.toISOString().slice(0, 16); }
-  const seoCheck = () => {
-    const k = kw.value.trim().toLowerCase(), t = ti.value.toLowerCase(), d = mdesc.value.toLowerCase(), b = bd.value.toLowerCase();
-    const first = (b.split(/\n\s*\n/).find(x => x.trim() && !/^#/.test(x.trim())) || '').slice(0, 220);
-    const sub = !!k && b.split('\n').some(l => /^#{2,3} /.test(l) && l.includes(k));
-    const rows = [[!!k, 'Kata kunci utama diisi (frasa yang benar-benar dicari orang)'], [!!k && t.includes(k), 'Kata kunci ada di judul'],
-      [ti.value.length >= 30 && ti.value.length <= 65, `Judul 30-65 karakter (sekarang ${ti.value.length})`], [!!k && d.includes(k), 'Kata kunci ada di deskripsi meta'],
-      [mdesc.value.length >= 110 && mdesc.value.length <= 160, `Deskripsi meta 110-160 karakter (sekarang ${mdesc.value.length})`],
-      [!!k && first.includes(k), 'Kata kunci ada di paragraf awal'], [sub, 'Kata kunci ada di subjudul (## ...)'], [!!ia.value.trim(), 'Teks alternatif foto diisi'], [/\]\(https?:\/\//.test(bd.value), 'Ada tautan sumber atau referensi (terutama untuk berita)']];
-    ck.replaceChildren(...rows.map(([ok, x]) => el('li', ok ? 'ok' : 'muted', (ok ? '✓ ' : '○ ') + x)));
-  };
-  [ti, kw, mdesc, bd, ia].forEach(x => x.addEventListener('input', seoCheck)); seoCheck();
-  bd.addEventListener('input', upd); upd();
-  let tt; [ti, bd, ex, mdesc, kw].forEach(x => x.addEventListener('input', () => { dirty = true; window.onbeforeunload = () => 'Ada perubahan yang belum disimpan.'; clearTimeout(tt); tt = setTimeout(putDraft, 1500); }));
-  const dr = getDraft();
-  if (dr && (dr.b || dr.t) && (dr.b !== bd.value || dr.t !== ti.value)) {
-    const yes = el('button', 'btn', 'Pulihkan'), no = el('button', 'btn out', 'Buang'); yes.type = no.type = 'button';
-    ban.append('Ada draf otomatis yang belum tersimpan (' + new Date(dr.ts).toLocaleString('id-ID') + '). ', yes, ' ', no);
-    yes.onclick = () => { ti.value = dr.t || ''; bd.value = dr.b || ''; ex.value = dr.e || ''; mdesc.value = dr.m || ''; kw.value = dr.k || ''; ban.hidden = true; seoCheck(); upd(); };
-    no.onclick = () => { try { localStorage.removeItem(dkey); } catch (e) { } ban.hidden = true; };
-  } else ban.hidden = true;
-  const pv = el('img', 'cover'); pv.hidden = true; pv.alt = 'Pratinjau foto sampul';
-  const rmc = el('button', 'btn out', 'Hapus foto sampul'); rmc.type = 'button'; rmc.hidden = true;
-  let coverBlob = null, cleared = false;
-  const setPv = src => { if (src) { pv.src = src; pv.hidden = false; } else { pv.removeAttribute('src'); pv.hidden = true; } rmc.hidden = pv.hidden; };
-  if (post && okImg(post.image_url)) setPv(post.image_url);
-  fi.onchange = async () => {
-    const x = fi.files[0]; coverBlob = null; if (!x) return;
-    msg.className = 'muted'; msg.textContent = 'Memeriksa foto…';
-    try { coverBlob = await shrink(x); cleared = false; lk.value = ''; setPv(URL.createObjectURL(coverBlob)); msg.className = 'ok'; msg.textContent = `Foto siap (${Math.round(coverBlob.size / 1024)} KB).`; }
-    catch (e) { fi.value = ''; msg.className = 'err'; msg.textContent = e.message + ' Foto tidak dipakai, silakan pilih foto lain.'; }
-  };
-  rmc.onclick = () => { fi.value = ''; lk.value = ''; coverBlob = null; cleared = true; setPv(null); msg.className = 'muted'; msg.textContent = 'Foto sampul dihapus. Simpan artikel untuk menerapkan.'; };
-  bi.onchange = async () => {
-    const fl = bi.files[0]; if (!fl) return;
-    msg.className = 'muted'; msg.textContent = 'Mengunggah foto…';
-    try { const u = await upImg(fl), pos = bd.selectionStart ?? bd.value.length; bd.value = bd.value.slice(0, pos) + `\n![Deskripsi foto](${u})\n` + bd.value.slice(pos); msg.textContent = 'Foto disisipkan ke isi artikel.'; bd.dispatchEvent(new Event('input')); }
-    catch (e) { msg.className = 'err'; msg.textContent = e.message; }
-    bi.value = '';
-  };
-  f.append(el('h1', null, post ? 'Edit artikel' : admin ? 'Tambah artikel' : 'Kirim artikel'), field('Judul', ti), field('Kategori', ct), field('Ringkasan (maks. 300 karakter)', ex),
-    el('strong', null, 'Isi artikel'), edBox,
-    field(post && post.image_url ? 'Ganti foto sampul (kosongkan untuk tetap memakai yang lama)' : 'Foto sampul (ukuran disesuaikan otomatis)', fi));
-  lk.addEventListener('change', () => { const u = lk.value.trim(); if (okImg(u)) { coverBlob = null; fi.value = ''; cleared = false; setPv(u); } else if (!u && !coverBlob) setPv(!cleared && post && okImg(post.image_url) ? post.image_url : null); });
-  f.append(pv, rmc, field('Atau tempel link foto sampul (https, mis. dari imgbb)', lk), field('Teks alternatif foto (SEO dan aksesibilitas)', ia),
-    field('Kata kunci utama', kw), field('Deskripsi meta (110-160 karakter, tampil di Google)', mdesc), field('Tema tampilan artikel', th), ck,
-    el('p', 'muted', 'Pakai kata kunci secara alami di judul, subjudul, dan paragraf awal. Jangan diulang berlebihan.'));
-  if (admin) f.append(field('Status', st), field('Jadwal terbit (opsional; kosongkan = langsung)', sch)); else f.append(el('p', 'muted', 'Artikel dari member ditinjau admin sebelum terbit.'));
-  f.append(el('button', 'btn', post ? 'Simpan perubahan' : admin ? 'Simpan artikel' : 'Kirim untuk ditinjau'), msg);
-  f.onsubmit = onSubmit(async ev => {
-    msg.className = 'err'; msg.textContent = '';
-    ti.value = ti.value.trim();
-    if (ti.value.length < 3) { show(false); return msg.textContent = 'Judul minimal 3 karakter.'; }
-    if (!bd.value.trim()) { show(false); return msg.textContent = 'Isi artikel tidak boleh kosong.'; }
-    let url = cleared ? null : (post ? post.image_url : null);
-    if (coverBlob) { try { url = await upImg(null, coverBlob); } catch (e) { return msg.textContent = e.message; } }
-    else if (lk.value.trim()) { url = lk.value.trim(); if (!okImg(url)) return msg.textContent = 'Link foto harus diawali https://'; }
-    const base = { category_id: +ct.value, title: ti.value.trim(), excerpt: ex.value.trim() || null, body: bd.value, image_url: url, status: admin ? st.value : 'pending', meta_description: mdesc.value.trim() || null, image_alt: ia.value.trim() || null, kw: kw.value.trim() || null, theme: th.value };
-    if (admin && st.value === 'published' && sch.value) base.published_at = new Date(sch.value).toISOString();
-    let error;
-    if (post) ({ error } = await sb.from('posts').update(base).eq('id', post.id));
-    else {
-      const slug = (ti.value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'artikel') + '-' + Math.random().toString(36).slice(2, 6);
-      ({ error } = await sb.from('posts').insert({ ...base, author_id: me.id, slug }));
-    }
-    if (error) return msg.textContent = 'Artikel gagal disimpan: ' + (error.message.includes('Batas') ? 'batas 5 artikel per hari tercapai.' : error.message.includes('posts_dup') ? 'artikel yang sama sudah ada.' : (errTxt(error) || 'coba lagi.'));
-    dirty = false; window.onbeforeunload = null; try { localStorage.removeItem(dkey); } catch (e) { }
-    go(admin ? '/admin' : '/saya');
-  });
-  app.append(f);
-}
-
-async function admin() {
-  if (!me || me.role !== 'admin') return notFound();
-  seo('Dasbor admin', 'Kelola situs.'); noidx();
-  app.replaceChildren(); app.append(el('h1', null, 'Dasbor admin'));
-  const [pr, ur, ar] = await Promise.all([
-    sb.from('posts').select('id,title,slug,status,views,image_url,pinned,published_at,categories(slug),profiles!posts_author_id_fkey(name)').order('created_at', { ascending: false }).limit(200),
-    sb.rpc('admin_users'),
-    sb.from('activity').select('*').order('created_at', { ascending: false }).limit(100)]);
-  if (pr.error || ur.error) return app.append(el('p', 'err', 'Gagal memuat. Pastikan schema.sql terbaru sudah dijalankan.'));
-  const posts = pr.data.slice().sort((a, b) => (b.status === 'pending') - (a.status === 'pending')), users = ur.data, acts = ar.data || [], names = {};
-  users.forEach(u => names[u.id] = u.name);
-  const st = el('div', 'stats');
-  [['Artikel', posts.length], ['Menunggu', posts.filter(p => p.status === 'pending').length], ['Dibaca', posts.reduce((a, p) => a + p.views, 0)], ['Pengguna', users.length]]
-    .forEach(([k, v]) => { const d = el('div', 'stat'); d.append(el('strong', null, String(v)), el('span', 'muted', k)); st.append(d); });
-  const tabs = el('div', 'tabs'), pane = el('div');
-  app.append(st, link('Tambah artikel', '/kirim', 'btn'), tabs, pane);
-  const table = (h, rows) => {
-    const w = el('div', 'scroll'), t = el('table'), r = el('tr'); h.forEach(x => r.append(el('th', null, x))); t.append(r);
-    rows.forEach(c => { const tr = el('tr'); c.forEach(x => { const td = el('td'); if (x instanceof Node) td.append(x); else td.textContent = x; tr.append(td); }); t.append(tr); });
-    w.append(t); return w;
-  };
-  const btn = (t, fn) => { const b = el('button', 'btn out', t); b.onclick = guard(async () => { b.disabled = true; try { await fn(); } finally { b.disabled = false; } }); return b; };
-  const call = async p => { const { error } = await p; if (error) alert('Gagal: ' + (error.code === '23503' ? 'kategori masih dipakai artikel. Pindahkan artikelnya dulu.' : error.code === '23505' ? 'data dengan nama atau alamat itu sudah ada.' : error.message)); await loadCats(); await who(); admin(); };
-  const lbl = { published: 'Terbit', pending: 'Menunggu', draft: 'Draf', rejected: 'Ditolak' };
-  const reject = async p => {
-    const why = prompt('Alasan penolakan (akan dibaca penulis):', ''); if (!why || !why.trim()) return;
-    await call(sb.from('posts').update({ status: 'rejected', review_note: why.trim().slice(0, 300) }).eq('id', p.id));
-  };
-  const views = {
-    Artikel: () => table(['Judul', 'Penulis', 'Status', 'Dibaca', 'Aksi'], posts.map(p => {
-      const a = el('span');
-      a.append(btn('Edit', () => go('/kirim/' + p.id)), ...(p.status === 'published' ? [btn(p.pinned ? 'Lepas sematan' : 'Sematkan', () => call(sb.from('posts').update({ pinned: !p.pinned }).eq('id', p.id)))] : []), ...(p.status === 'pending' ? [btn('Tolak', () => reject(p))] : []), btn(p.status === 'published' ? 'Tarik' : 'Terbitkan', () => call(sb.from('posts').update({ status: p.status === 'published' ? 'draft' : 'published' }).eq('id', p.id))),
-        btn('Hapus', async () => {
-          if (!confirm('Hapus artikel ini permanen?')) return;
-          await call(delPost(p.id));
-        }));
-      return [link(p.title, `/${p.categories.slug}/${p.slug}`), p.profiles?.name || '-', (p.status === 'published' && p.published_at && new Date(p.published_at) > new Date() ? 'Terjadwal ' + fmt(p.published_at) : lbl[p.status]), String(p.views), a];
-    })),
-    Pengguna: () => {
-      const w = el('div'), q = el('input'), box = el('div');
-      q.type = 'search'; q.placeholder = 'Cari nama atau email…'; q.maxLength = 60;
-      const draw = () => {
-        const k = q.value.trim().toLowerCase();
-        box.replaceChildren(table(['Nama', 'Email', 'Daftar', 'Login terakhir', 'Aktivitas', 'Status', 'Aksi'], users.filter(u => !k || (u.name + ' ' + u.email).toLowerCase().includes(k)).map(u => {
-          const a = el('span'), muted = u.mute_until && new Date(u.mute_until) > new Date();
-          if (u.role !== 'admin') a.append(btn(u.blocked ? 'Buka blokir' : 'Blokir', () => call(sb.rpc('admin_block', { uid: u.id, b: !u.blocked }))),
-            btn(muted ? 'Buka batas komentar' : 'Batasi komentar', async () => {
-              let d = 0;
-              if (!muted) { d = parseInt(prompt('Batasi komentar berapa hari? (isi 9999 untuk permanen)', '7'), 10); if (!d || d < 1) return; }
-              await call(sb.rpc('admin_mute', { uid: u.id, days: d }));
-            }),
-            btn('Hapus akun', () => { if (confirm('Hapus akun beserta semua artikel dan komentarnya?')) return call(sb.rpc('admin_delete_user', { uid: u.id })); }));
-          const status = u.role === 'admin' ? 'Admin' : u.blocked ? 'Diblokir' : muted ? (new Date(u.mute_until).getFullYear() > 2100 ? 'Komentar dibatasi permanen' : 'Komentar dibatasi s/d ' + fmt(u.mute_until)) : 'Aktif';
-          return [u.name, u.email, fmt(u.created_at), u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('id-ID') : '-', `${u.posts} artikel, ${u.comments} komentar`, status, a];
-        })));
-      };
-      q.oninput = draw; draw(); w.append(q, box); return w;
-    },
-    Kategori: () => {
-      const w = el('div', 'box'), rows = el('div');
-      cats.forEach(c => {
-        const d = el('div', 'cm'), nm = el('input'), so = el('input');
-        nm.value = c.name; nm.maxLength = 30; so.type = 'number'; so.value = c.sort || 0;
-        d.append(el('p', 'muted', 'Alamat: /' + c.slug), field('Nama', nm), field('Urutan (kecil tampil lebih dulu)', so),
-          btn('Simpan', () => call(sb.from('categories').update({ name: nm.value.trim() || c.name, sort: +so.value || 0 }).eq('id', c.id))),
-          btn('Hapus', async () => { if (confirm('Hapus kategori ini? Hanya bisa jika tidak ada artikelnya.')) await call(sb.from('categories').delete().eq('id', c.id)); }));
-        rows.append(d);
-      });
-      const nn = el('input'); nn.maxLength = 30; nn.placeholder = 'Nama kategori baru';
-      const add = btn('Tambah kategori', async () => {
-        const name = nn.value.trim(), slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        if (!name || slug.length < 2) return alert('Isi nama kategori dengan huruf atau angka.');
-        if (['login', 'kirim', 'admin', 'saya', 'tentang', 'privasi', 'kontak', 'verifikasi', 'scripts', 'supabase', 'assets'].includes(slug)) return alert('Nama itu dipakai sistem. Pilih nama lain.');
-        await call(sb.from('categories').insert({ name, slug, sort: cats.length + 1 }));
-      });
-      w.append(rows, el('h2', null, 'Tambah kategori'), nn, add, el('p', 'muted', 'Alamat (slug) tidak bisa diubah agar link artikel lama tetap jalan.'));
-      return w;
-    },
-    Komentar: () => {
-      const w = el('div'); w.append(el('p', 'muted', 'Memuat…'));
-      sb.from('comments').select('id,body,created_at,profiles!comments_user_id_fkey(name),posts(title,slug,categories(slug))').order('created_at', { ascending: false }).limit(50)
-        .then(({ data }) => w.replaceChildren(table(['Waktu', 'Penulis', 'Komentar', 'Artikel', ''], (data || []).map(c => [fmt(c.created_at), (c.profiles && c.profiles.name) || '-', c.body,
-          c.posts ? link(c.posts.title, `/${c.posts.categories.slug}/${c.posts.slug}`) : '-', btn('Hapus', () => call(sb.from('comments').delete().eq('id', c.id)))]))));
-      return w;
-    },
-    Laporan: () => {
-      const w = el('div'); w.append(el('p', 'muted', 'Memuat…'));
-      sb.from('reports').select('id,reason,created_at,profiles!reports_user_id_fkey(name),comments(id,body,profiles!comments_user_id_fkey(name))').order('created_at', { ascending: false }).limit(50)
-        .then(({ data }) => w.replaceChildren(table(['Waktu', 'Pelapor', 'Komentar', 'Alasan', 'Aksi'], (data || []).map(x => {
-          const a = el('span');
-          a.append(...(x.comments ? [btn('Hapus komentar', () => call(sb.from('comments').delete().eq('id', x.comments.id)))] : []), btn('Abaikan', () => call(sb.from('reports').delete().eq('id', x.id))));
-          return [fmt(x.created_at), (x.profiles && x.profiles.name) || '-', x.comments ? ((x.comments.profiles ? x.comments.profiles.name + ': ' : '') + x.comments.body) : '(sudah dihapus)', x.reason || '-', a];
-        }))));
-      return w;
-    },
-    Statistik: () => {
-      const w = el('div'); w.append(el('p', 'muted', 'Memuat…'));
-      const days = [...Array(14)].map((_, i) => new Date(Date.now() - (13 - i) * 864e5).toISOString().slice(0, 10));
-      sb.from('daily_views').select('day,n').gte('day', days[0]).then(({ data }) => {
-        const sum = {}; (data || []).forEach(x => { sum[x.day] = (sum[x.day] || 0) + x.n; });
-        const max = Math.max(1, ...days.map(d => sum[d] || 0)), g = el('div', 'bars');
-        days.forEach(d => { const b = el('div', 'bar'), f = el('span'); f.style.height = Math.round((sum[d] || 0) / max * 100) + '%'; b.title = d + ': ' + (sum[d] || 0); b.append(f, el('small', null, d.slice(8))); g.append(b); });
-        w.replaceChildren(el('p', 'muted', 'Dibaca per hari, 14 hari terakhir (total ' + days.reduce((a, d) => a + (sum[d] || 0), 0) + ')'), g);
-      });
-      return w;
-    },
-    Aktivitas: () => {
-      const w = el('div');
-      w.append(btn('Hapus semua log', async () => { if (confirm('Hapus semua log aktivitas?')) await call(sb.from('activity').delete().gt('id', 0)); }),
-        table(['Waktu', 'Pelaku', 'Aksi', 'Detail', ''], acts.map(a => [new Date(a.created_at).toLocaleString('id-ID'), names[a.user_id] || '-', a.action, a.detail || '', btn('Hapus', () => call(sb.from('activity').delete().eq('id', a.id)))])));
-      return w;
-    },
-    Pengaturan: () => {
-      const w = el('div', 'box'), an = el('textarea'), ao = el('input'), co = el('input'), cp = el('input'), mn = el('textarea'), sv = el('button', 'btn', 'Simpan pengaturan'), ms = el('p', 'ok');
-      an.maxLength = 200; an.value = (conf.announcement && conf.announcement.text) || ''; ao.type = 'checkbox'; ao.checked = !!(conf.announcement && conf.announcement.on);
-      co.type = 'checkbox'; co.checked = !(conf.comments && conf.comments.on === false); cp.type = 'number'; cp.min = 1; cp.max = 20; cp.value = (conf.comments && conf.comments.per_min) || 3;
-      mn.value = ((conf.menu && conf.menu.items) || []).map(x => x.t + ' | ' + x.h).join('\n');
-      const hs = el('input'), hc = el('input'); hs.type = hc.type = 'checkbox'; hs.checked = !(conf.home && conf.home.search === false); hc.checked = !(conf.home && conf.home.chips === false);
-      const bw = el('textarea'); bw.maxLength = 1000; bw.value = ((conf.banned && conf.banned.words) || []).join(', ');
-      const csv = (name, head, rows) => {
-        const q = v => '"' + String(v == null ? '' : v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""') + '"';
-        const a = el('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [head, ...rows].map(x => x.map(q).join(',')).join('\n')], { type: 'text/csv' })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
-      };
-      w.append(field('Pengumuman (tampil di atas semua halaman)', an), field('Tampilkan pengumuman', ao), field('Komentar aktif', co), field('Batas komentar per menit (per akun)', cp),
-        field('Menu utama, satu baris: Label | /alamat (kosongkan untuk bawaan)', mn),
-        field('Tampilkan kotak pencarian di beranda', hs), field('Tampilkan tombol kategori di beranda', hc), field('Kata terlarang di komentar (pisahkan dengan koma)', bw), sv, ms,
-        el('h2', null, 'Cadangan data'),
-        btn('Unduh daftar artikel (CSV)', () => csv('artikel.csv', ['Judul', 'Status', 'Dibaca', 'Penulis'], posts.map(p => [p.title, p.status, p.views, p.profiles && p.profiles.name]))),
-        btn('Unduh daftar pengguna (CSV)', () => csv('pengguna.csv', ['Nama', 'Email', 'Daftar', 'Artikel', 'Komentar'], users.map(u => [u.name, u.email, u.created_at, u.posts, u.comments]))));
-      sv.onclick = guard(async () => {
-        const items = mn.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(([t, h]) => t && h && ((h.startsWith('/') && !h.startsWith('//')) || h.startsWith('https://'))).map(([t, h]) => ({ t: t.slice(0, 30), h: h.slice(0, 200) })).slice(0, 12);
-        const { error } = await sb.from('site_settings').upsert([{ key: 'announcement', value: { on: ao.checked, text: an.value.trim() } }, { key: 'comments', value: { on: co.checked, per_min: Math.min(20, Math.max(1, +cp.value || 3)) } }, { key: 'menu', value: { items } }, { key: 'home', value: { search: hs.checked, chips: hc.checked } }, { key: 'banned', value: { words: bw.value.split(',').map(x => x.trim().toLowerCase()).filter(x => x.length >= 2).slice(0, 100) } }]);
-        ms.className = error ? 'err' : 'ok'; ms.textContent = error ? 'Gagal: ' + error.message : 'Tersimpan.';
-        if (!error) { await loadConf(); await who(); }
-      });
-      return w;
-    }
-  };
-  Object.keys(views).forEach((k, i) => {
-    const b = el('button', i ? '' : 'on', k);
-    b.onclick = () => { tabs.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); pane.replaceChildren(views[k]()); };
-    tabs.append(b);
-  });
-  pane.append(views.Artikel());
-}
-
-async function infoPage(key) {
-  const my = rid; let P = null;
-  try { P = (await (await fetch('/pages.json')).json())[key]; } catch (e) { }
-  if (my !== rid) return; if (!P) return notFound();
-  seo(P.title, P.desc);
-  const w = el('div', 'art'); w.append(el('h1', null, P.title));
-  P.blocks.forEach(([t, v]) => {
-    if (t === 'h2') w.append(el('h2', null, v)); else if (t === 'p') w.append(el('p', 'prose', v));
-    else if (t === 'ul') { const u = el('ul', 'prose'); v.forEach(x => u.append(el('li', null, x))); w.append(u); }
-    else if (t === 'links') { const p = el('p', 'prose'); v.forEach(([x, h], i) => { if (i) p.append(el('br')); p.append(ext(x, h)); }); w.append(p); }
-  });
-  app.replaceChildren(w);
-}
-
-async function verified() {
-  const my = rid; seo('Status akun', 'Status masuk dan konfirmasi akun.'); noidx();
-  app.replaceChildren(el('p', 'muted', 'Memproses…'));
-  await who(); if (my !== rid) return;
-  const raw = location.hash + '?' + location.search, bad = /error/i.test(raw), w = el('div', 'box');
-  if (me) w.append(el('h1', null, 'Berhasil masuk'), el('p', 'ok', 'Selamat datang, ' + me.name + '.'), ...(/^Pengguna-\d{4}$/.test(me.name) ? [el('p', 'muted', 'Nama tampilanmu masih bawaan. Atur namamu di halaman Artikel saya agar tulisan dan komentarmu mudah dikenali.'), link('Atur nama tampilan', '/saya', 'btn out')] : []), link('Ke beranda', '/', 'btn'));
-  else if (bad) w.append(el('h1', null, 'Tautan tidak berlaku'),
-    el('p', 'err', 'Tautan sudah kedaluwarsa atau pernah dipakai. Coba masuk, atau daftar ulang untuk mendapat tautan baru.'), link('Kembali ke halaman masuk', '/login', 'btn'));
-  else w.append(el('h1', null, 'Email terkonfirmasi'), el('p', 'ok', 'Akunmu aktif. Silakan masuk untuk menulis dan berkomentar.'), link('Masuk sekarang', '/login', 'btn'));
-  app.replaceChildren(w);
-  if (me || bad) history.replaceState(null, '', '/verifikasi');
-  if (me && !/^Pengguna-\d{4}$/.test(me.name)) setTimeout(() => { if (my === rid) go('/'); }, 1500);
-}
-
-async function route() {
-  rid++; window.onbeforeunload = null; scrollTo(0, 0);
-  if (location.pathname.startsWith('/index.php')) history.replaceState(null, '', cpath() + location.search);
-  const seg = location.pathname.replace(/^\/index\.php/, '').split('/').filter(Boolean), [a, b] = seg;
-  if (!seg.length) return home();
-  if (seg.length === 1 && a === 'login') return auth();
-  if (seg.length === 1 && a === 'kirim') return editor();
-  if (seg.length === 1 && a === 'admin') return admin();
-  if (seg.length === 2 && a === 'kirim' && /^[0-9a-f-]{36}$/.test(b)) return editor(b);
-  if (seg.length === 1 && a === 'saya') return mine();
-  if (seg.length === 1 && a === 'tentang') return about();
-  if (seg.length === 1 && (a === 'privasi' || a === 'kontak')) return infoPage(a);
-  if (seg.length === 1 && a === 'verifikasi') return verified();
-  if (seg.length === 1 && okSeg(a)) return home(a);
-  if (seg.length === 2 && okSeg(a) && okSeg(b)) return article(a, b);
-  notFound();
-}
-
-(async () => {
-  await Promise.all([loadCats(), loadConf()]); await who(); route();
-  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') clearDrafts(); if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') who(); });
-})();
-
-const setT = t => { document.documentElement.dataset.theme = t; try { localStorage.setItem('t', t); } catch (e) { } };
-(() => { let t; try { t = localStorage.getItem('t'); } catch (e) { } setT(t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')); })();
-$('#theme').onclick = () => setT(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-addEventListener('scroll', () => {
-  const h = document.documentElement, max = h.scrollHeight - innerHeight;
-  $('#bar').style.width = $('.art') && max > 0 ? Math.min(100, scrollY / max * 100) + '%' : '0';
-}, { passive: true });
-
-(() => { let k; try { k = localStorage.getItem('skin'); } catch (e) { } setSkin(SKINS.some(x => x[0] === k) ? k : 'classic'); })();
+if(window.self!==window.top){const g=document.getElementById('fg');if(g)g.style.display='flex';try{window.top.location=location.href}catch(_){}}
+const CFG={sb:'https://umjheyyhijgbplhhiejk.supabase.co',key:'sb_publishable_N3nBtgUglkiYb8riqzO5qw_H519bRsH'},L=NemuLib;
+let D=[{"n":"morluto/rea","d":"Reverse engineer anything, Reimagine everything. RE anything from app behavior down to native binaries.   Discord:                  https://discord…","s":501928,"f":120257,"l":"TypeScript","t":["agent-skills","ai","android","claude-code"],"p":"2026-12-17","c":"2026-04-14","k":"MIT","h":1,"g":"cli"},{"n":"nilbuild/developer-roadmap","d":"Interactive roadmaps, guides and other educational content to help developers grow in their careers.","s":373958,"f":45500,"l":"TypeScript","t":["angular-roadmap","backend-roadmap","blockchain-roadmap","computer-science"],"p":"2026-12-16","c":"2017-03-15","k":"NOASSERTION","h":1,"g":"belajar"},{"n":"awesome-selfhosted/awesome-selfhosted","d":"A list of Free Software network services and web applications which can be hosted on your own servers","s":346919,"f":16178,"l":null,"t":["awesome","awesome-list","cloud","free-software"],"p":"2026-12-16","c":"2015-06-01","k":"NOASSERTION","h":1,"g":"selfhost"},{"n":"affaan-m/ECC","d":"The agent harness performance optimization system. Skills, instincts, memory, security, and research-first development for Claude Code, Codex, Open…","s":323989,"f":47385,"l":"JavaScript","t":["ai-agents","anthropic","claude","claude-code"],"p":"2026-12-16","c":"2026-01-18","k":"MIT","h":1,"g":"ai"},{"n":"deepseek-ai/deepseek-harness","d":"DeepSeek Harness: Everything is a Plugin.","s":296184,"f":37261,"l":"TypeScript","t":["ai-agents","cordis","dsh","dsh-plugin"],"p":"2026-12-16","c":"2026-08-13","k":"MIT","h":1,"g":"lain"},{"n":"NousResearch/hermes-agent","d":"The agent that grows with you","s":273584,"f":62441,"l":"Python","t":["ai","ai-agent","ai-agents","anthropic"],"p":"2026-12-17","c":"2025-07-22","k":"NOASSERTION","h":1,"g":"ai"},{"n":"firecrawl/firecrawl","d":"Firecrawl is the knowledge infrastructure to make your agents smarter. It connects your agents to the web, and to Alexandria, our library of everyt…","s":221133,"f":11633,"l":"TypeScript","t":["ai","ai-agents","ai-crawler","ai-scraping"],"p":"2026-12-17","c":"2024-04-15","k":"AGPL-3.0","h":1,"g":"ai"},{"n":"yt-dlp/yt-dlp","d":"A feature-rich command-line audio/video downloader","s":216076,"f":19184,"l":"Python","t":["cli","downloader","python","sponsorblock"],"p":"2026-12-14","c":"2020-10-26","k":"Unlicense","h":1,"g":"cli"},{"n":"DietrichGebert/ponytail","d":"Makes your AI agent think like the laziest senior dev in the room. The best code is the code you never wrote.","s":214815,"f":12578,"l":"JavaScript","t":["agent-skills","ai-agents","claude","claude-code"],"p":"2026-12-14","c":"2026-06-12","k":"MIT","h":1,"g":"ai"},{"n":"n8n-io/n8n","d":"Fair-code workflow automation platform with native AI capabilities. Combine visual building with custom code, self-host or cloud, 400+ integrations.","s":214384,"f":61879,"l":"TypeScript","t":["ai","apis","automation","cli"],"p":"2026-12-17","c":"2019-06-22","k":"NOASSERTION","h":1,"g":"cli"},{"n":"ohmyzsh/ohmyzsh","d":"🙃 A delightful, community-driven framework for managing your zsh configuration. Built by 2,600+ contributors, with hundreds of plugins (git, rails,…","s":191261,"f":26499,"l":"Shell","t":["cli","cli-app","oh-my-zsh","oh-my-zsh-plugin"],"p":"2026-12-16","c":"2009-08-28","k":"MIT","h":1,"g":"cli"},{"n":"ollama/ollama","d":"Get up and running with Inkling, Kimi, GLM, MiniMax, DeepSeek, gpt-oss, Qwen, Gemma and other models.","s":190408,"f":19653,"l":"Go","t":["deepseek","gemma","glm","go"],"p":"2026-12-17","c":"2023-06-26","k":"MIT","h":1,"g":"ai"},{"n":"Significant-Gravitas/AutoGPT","d":"AutoGPT gives you a team of AI experts for research, content, sales, and operations. Use the managed platform or self-host with your own infrastruc…","s":188548,"f":45777,"l":"Python","t":["agentic-ai","agentic-workflow","agents","ai"],"p":"2026-12-17","c":"2023-03-16","k":"NOASSERTION","h":1,"g":"ai"},{"n":"f/prompts.chat","d":"f.k.a. Awesome ChatGPT Prompts. Share, discover, and collect prompts from the community. Free and open source — self-host for your organization wit…","s":180168,"f":22875,"l":"MDX","t":["ai","artificial-intelligence","awesome-list","chatgpt"],"p":"2026-12-16","c":"2022-12-05","k":"NOASSERTION","h":1,"g":"ai"},{"n":"huggingface/transformers","d":"🤗 Transformers: the model-definition framework for state-of-the-art machine learning models in text, vision, audio, and multimodal models, for both…","s":169919,"f":35517,"l":"Python","t":["audio","deep-learning","deepseek","gemma"],"p":"2026-12-17","c":"2018-10-29","k":"Apache-2.0","h":1,"g":"ai"},{"n":"langgenius/dify","d":"Build Agentic workflows, RAG pipelines, with rich AI model and tool support on one collaborative workspace. Deploy on cloud, VPC, or self-hosted, s…","s":163182,"f":25858,"l":"Python","t":["agent","agentic-ai","agentic-framework","agentic-workflow"],"p":"2026-12-17","c":"2023-04-12","k":"NOASSERTION","h":1,"g":"ai"},{"n":"Graphify-Labs/graphify","d":"Turn any codebase, with its docs, SQL schemas, configs, and PDFs, into a queryable knowledge graph. A /graphify skill for Claude Code, Cursor, Code…","s":161823,"f":15626,"l":"Python","t":["ai-agents","antigravity","ast","claude-code"],"p":"2026-12-16","c":"2026-04-03","k":"Apache-2.0","h":1,"g":"ai"},{"n":"open-webui/open-webui","d":"User-friendly AI Interface (Supports Ollama, OpenAI API, ...)","s":161287,"f":23381,"l":"Svelte","t":["ai","llm","llm-ui","llm-webui"],"p":"2026-12-17","c":"2023-10-06","k":"NOASSERTION","h":1,"g":"selfhost"},{"n":"excalidraw/excalidraw","d":"Virtual whiteboard for sketching hand-drawn like diagrams","s":137557,"f":16630,"l":"TypeScript","t":["canvas","collaboration","diagrams","drawing"],"p":"2026-12-16","c":"2020-01-02","k":"MIT","h":1,"g":"produktif"},{"n":"Hack-with-Github/Awesome-Hacking","d":"A collection of various awesome lists for hackers, pentesters and security researchers","s":128400,"f":11172,"l":null,"t":["android","awesome","bug-bounty","fuzzing"],"p":"2026-10-27","c":"2016-03-30","k":"CC0-1.0","h":0,"g":"security"},{"n":"sherlock-project/sherlock","d":"Hunt down social media accounts by username across social networks","s":123188,"f":13967,"l":"Python","t":["cli","cti","cybersecurity","forensics"],"p":"2026-12-16","c":"2018-12-24","k":"MIT","h":1,"g":"cli"},{"n":"godotengine/godot","d":"Godot Engine – Multi-platform 2D and 3D game engine","s":122290,"f":27990,"l":"C++","t":["game-development","game-engine","gamedev","godot"],"p":"2026-12-16","c":"2014-01-04","k":"MIT","h":1,"g":"game"},{"n":"immich-app/immich","d":"High performance self-hosted photo and video management solution.","s":121646,"f":7894,"l":"TypeScript","t":["backup-tool","flutter","google-photos","google-photos-alternative"],"p":"2026-12-16","c":"2022-02-03","k":"AGPL-3.0","h":1,"g":"selfhost"},{"n":"Panniantong/Agent-Reach","d":"Give your AI agent eyes to see the entire internet. Read & search Twitter, Reddit, YouTube, GitHub, Bilibili, XiaoHongShu — one CLI, zero API fees.","s":121455,"f":11008,"l":"Python","t":["agent-infrastructure","ai-agent","ai-search","automation"],"p":"2026-12-12","c":"2026-02-24","k":"MIT","h":0,"g":"cli"},{"n":"google-gemini/gemini-cli","d":"An open-source AI agent that brings the power of Gemini directly into your terminal.","s":110023,"f":15168,"l":"TypeScript","t":["ai","ai-agents","cli","gemini"],"p":"2026-12-17","c":"2025-04-17","k":"Apache-2.0","h":1,"g":"cli"},{"n":"Ebony-Vinyl/dsh-our-free-model","d":"在 dsh 里装上这个插件即可，无需登录、注册或填 API Key，就能使用包括 DeepSeek V4.1 Flash、Kimi K3 在内的前沿模型——完全免费，不限量。 All you do is install this plugin in dsh: no login, no sign…","s":99080,"f":2869,"l":"JavaScript","t":["ai-agents","deepseek","deepseek-harness","developer-tools"],"p":"2026-12-17","c":"2026-09-24","k":"NOASSERTION","h":0,"g":"lain"},{"n":"Stirling-Tools/Stirling-PDF","d":"#1 PDF Application on GitHub that lets you edit PDFs on any device anywhere","s":99032,"f":8880,"l":"TypeScript","t":["docker","hacktoberfest","java","pdf"],"p":"2026-12-17","c":"2023-01-27","k":"NOASSERTION","h":1,"g":"selfhost"},{"n":"OpenHands/OpenHands","d":"🙌 OpenHands: AI-Driven Development","s":95716,"f":12861,"l":"TypeScript","t":["agent","artificial-intelligence","chatgpt","claude-ai"],"p":"2026-12-17","c":"2024-03-13","k":"MIT","h":1,"g":"cli"},{"n":"louislam/uptime-kuma","d":"A fancy self-hosted monitoring tool","s":95643,"f":8969,"l":"JavaScript","t":["docker","monitor","monitoring","responsive"],"p":"2026-12-17","c":"2021-07-03","k":"MIT","h":1,"g":"selfhost"},{"n":"rtk-ai/rtk","d":"CLI proxy that reduces LLM token consumption by 60-90% on common dev commands. Single Rust binary, zero dependencies","s":90126,"f":5851,"l":"Rust","t":["agentic-coding","ai-coding","anthropic","claude-code"],"p":"2026-12-17","c":"2026-01-22","k":"Apache-2.0","h":1,"g":"cli"},{"n":"Developer-Y/cs-video-courses","d":"List of Computer Science courses with video lectures.","s":85190,"f":11671,"l":null,"t":["algorithms","bioinformatics","computational-biology","computational-physics"],"p":"2026-12-13","c":"2016-10-21","k":null,"h":0,"g":"security"},{"n":"junegunn/fzf","d":":cherry_blossom: A command-line fuzzy finder","s":84926,"f":3175,"l":"Go","t":["bash","cli","fish","fzf"],"p":"2026-12-16","c":"2013-10-23","k":"MIT","h":1,"g":"cli"},{"n":"storytold/photocraft","d":"PhotoCraft: An open-source photo editor written from scratch in pure Rust","s":84815,"f":14734,"l":"Rust","t":["art","image-editing","image-editing-software","image-editor"],"p":"2026-12-17","c":"2026-09-30","k":"Apache-2.0","h":1,"g":"lain"},{"n":"unslothai/unsloth","d":"Run and train LLMs and diffusion models locally. Supports GGUF, MLX, Qwen4, DeepSeek-V4.1, Gemma 4, FLUX and more.","s":84394,"f":7902,"l":"Python","t":["agent","ai","chatgpt","deepseek"],"p":"2026-12-17","c":"2023-11-29","k":"Apache-2.0","h":1,"g":"selfhost"},{"n":"swisskyrepo/PayloadsAllTheThings","d":"A list of useful payloads and bypass for Web Application Security and Pentest/CTF","s":83584,"f":17681,"l":"Python","t":["bounty","bugbounty","bypass","cheatsheet"],"p":"2026-12-16","c":"2016-10-18","k":"MIT","h":1,"g":"security"},{"n":"netdata/netdata","d":"Full-stack observability · Metrics · Logs · Traces · Flows · Topology · Infrastructure · APM · NPM · DBM · RUM · Synthetics · Cloud · AI SRE · Open…","s":81935,"f":6771,"l":"Go","t":["ai","anomaly-detection","dashboard","data-visualization"],"p":"2026-12-17","c":"2013-06-17","k":"GPL-3.0","h":1,"g":"devops"},{"n":"usestrix/strix","d":"Open-source AI penetration testing tool to find and fix your app’s vulnerabilities.","s":80765,"f":9444,"l":"Python","t":["agents","ai-hacking","ai-penetration-testing","ai-pentesting"],"p":"2026-12-16","c":"2025-08-05","k":"Apache-2.0","h":1,"g":"security"},{"n":"caddyserver/caddy","d":"Fast and extensible multi-platform HTTP/1-2-3 web server with automatic HTTPS","s":80179,"f":5433,"l":"Go","t":["acme","automatic-https","caddy","caddyfile"],"p":"2026-12-02","c":"2015-01-13","k":"Apache-2.0","h":1,"g":"security"},{"n":"eternity4719/HowToLiveBetter","d":"高性价比人生指南: 长寿防病、急救、省钱理财、法律红线、失业与工伤、医保社保、恋爱婚育、怀孕育儿、创业与做平台合规、出国与技能。每条写明成本、收益、证据等级和原始出处，只引期刊论文与官方文件。","s":79420,"f":7047,"l":"HTML","t":[],"p":"2026-12-09","c":"2026-09-07","k":"CC-BY-4.0","h":1,"g":"lain"},{"n":"ocornut/imgui","d":"Dear ImGui: Bloat-free Graphical User interface for C++ with minimal dependencies","s":77510,"f":12092,"l":"C++","t":["api","cplusplus","framework","game-development"],"p":"2026-12-16","c":"2014-07-21","k":"MIT","h":0,"g":"game"},{"n":"nektos/act","d":"Run your GitHub Actions locally 🚀","s":72953,"f":2147,"l":"Go","t":["ci","devops","github-actions","golang"],"p":"2026-12-01","c":"2019-01-02","k":"MIT","h":1,"g":"devops"},{"n":"bilawalsidhu/gods-eye-view","d":"God's Eye View: a spy satellite simulator in your browser, except the data is real. Live open source spatial intelligence on a photorealistic 3D gl…","s":69506,"f":13857,"l":"JavaScript","t":["3d-globe","cesium","flight-tracking","geospatial"],"p":"2026-12-17","c":"2026-06-22","k":"NOASSERTION","h":1,"g":"lain"},{"n":"coollabsio/coolify","d":"An open-source, self-hostable PaaS alternative to Vercel, Heroku & Netlify that lets you easily deploy static sites, databases, full-stack applicat…","s":68389,"f":6299,"l":"PHP","t":["coolify","databases","deployment","docker"],"p":"2026-12-16","c":"2021-01-25","k":"Apache-2.0","h":1,"g":"selfhost"},{"n":"ayghri/i-have-adhd","d":"A skill to stop your coding agent from burying the answer. ADHD-friendly output.","s":66791,"f":3943,"l":"Python","t":["adhd","claude-","claude-code-plugin","claude-skills"],"p":"2026-12-10","c":"2026-05-13","k":"MIT","h":0,"g":"produktif"},{"n":"Gathin23/cleanyourtv","d":"Debloat any Android or Google TV over Wi-Fi and get an Apple TV-style home.","s":65153,"f":8659,"l":"Python","t":["adb","adblock","android-tv","android-tv-launcher"],"p":"2026-12-14","c":"2026-10-17","k":"NOASSERTION","h":1,"g":"lain"},{"n":"Niko1221/Strata","d":"Big AI models on any consumer hardware: one-click install for Windows / Linux / Mac. Strata inference engine supports all Intel, AMD, Nvidia and Ap…","s":64972,"f":7207,"l":"C++","t":[],"p":"2026-12-16","c":"2026-09-24","k":"MIT","h":0,"g":"lain"},{"n":"boykopovar/AnyPS5","d":"Tool for automatic PS5 executables porting to Linux and Windows","s":63964,"f":6222,"l":"C++","t":["anyps5","dynamic-library","game-porting","ps5"],"p":"2026-12-16","c":"2026-08-03","k":"GPL-2.0","h":1,"g":"lain"},{"n":"go-gitea/gitea","d":"Git with a cup of tea! Painless self-hosted all-in-one software development service, including Git hosting, code review, team collaboration, packag…","s":59669,"f":7517,"l":"Go","t":["bitbucket","cicd","devops","docker-registry-v2"],"p":"2026-12-17","c":"2016-11-01","k":"MIT","h":1,"g":"devops"},{"n":"ccch1mneyyy/dsh-Go","d":"dsh-go — DeepSeek Harness 装进口袋：手机本机运行，也能遥控你的电脑。","s":59647,"f":2321,"l":"Dart","t":["ai-agent","android","android-app","coding-agent"],"p":"2026-12-17","c":"2026-10-25","k":"AGPL-3.0","h":0,"g":"lain"},{"n":"JustVugg/colibri","d":"A hierarchical inference engine for frontier MoE models: hot experts on the GPU (CUDA, Vulkan), warm ones in RAM, cold ones streamed from NVMe. Wri…","s":56848,"f":6861,"l":"C","t":[],"p":"2026-12-15","c":"2026-07-01","k":"Apache-2.0","h":1,"g":"lain"},{"n":"DavidHDev/react-bits","d":"The largest open-source library of animated, interactive, and customizable React & Next.js components for building standout web products and experi…","s":54396,"f":2782,"l":"JavaScript","t":["3d","animations","component-library","components"],"p":"2026-12-16","c":"2024-08-06","k":"NOASSERTION","h":1,"g":"web"},{"n":"storytold/craft-anything","d":"Craft Anything: understand how any software works, and craft your own.","s":53381,"f":10530,"l":"Rust","t":[],"p":"2026-12-17","c":"2026-10-31","k":"Apache-2.0","h":0,"g":"lain"},{"n":"ionic-team/ionic-framework","d":"A powerful cross-platform UI toolkit for building native-quality iOS, Android, and Progressive Web Apps with HTML, CSS, and JavaScript.","s":52816,"f":13296,"l":"TypeScript","t":["angular","capacitor","framework","frontend"],"p":"2026-12-16","c":"2013-08-20","k":"MIT","h":1,"g":"web"},{"n":"bevyengine/bevy","d":"A refreshingly simple data-driven game engine built in Rust","s":50532,"f":5196,"l":"Rust","t":["bevy","game-development","game-engine","gamedev"],"p":"2026-12-17","c":"2020-01-18","k":"Apache-2.0","h":1,"g":"game"},{"n":"yetone/magpie","d":"Pool every plan you pay for — Claude, ChatGPT, Copilot, GLM Coding Plan, Kimi Code and more — and use them in any agent: Claude Code, Codex, Claude…","s":49565,"f":4664,"l":"Go","t":["ai-agents","chatgpt","claude","claude-code"],"p":"2026-12-17","c":"2026-09-23","k":"MIT","h":1,"g":"lain"},{"n":"mitmproxy/mitmproxy","d":"An interactive TLS-capable intercepting HTTP proxy for penetration testers and software developers.","s":47706,"f":5116,"l":"Python","t":["debugging","http","http2","man-in-the-middle"],"p":"2026-12-15","c":"2010-02-16","k":"MIT","h":1,"g":"security"},{"n":"files-community/Files","d":"A modern file manager that helps users organize their files and folders.","s":47305,"f":3086,"l":"C#","t":["alternatives","csharp","customization","developer-tools"],"p":"2026-12-16","c":"2019-01-04","k":"MIT","h":1,"g":"produktif"},{"n":"getsentry/sentry","d":"Developer-first error tracking and performance monitoring","s":46002,"f":5011,"l":"Python","t":["apm","crash-reporting","crash-reports","csp-report"],"p":"2026-12-17","c":"2010-08-30","k":"NOASSERTION","h":1,"g":"devops"},{"n":"Kong/kong","d":"🦍 The API and AI Gateway","s":44499,"f":5262,"l":"Lua","t":["ai","ai-gateway","api-gateway","api-management"],"p":"2026-12-15","c":"2014-11-17","k":"Apache-2.0","h":1,"g":"devops"},{"n":"gradio-app/gradio","d":"Build and share delightful machine learning apps, all in Python. 🌟 Star to support our work!","s":44327,"f":3715,"l":"Python","t":["data-analysis","data-science","data-visualization","deep-learning"],"p":"2026-12-17","c":"2018-12-19","k":"Apache-2.0","h":1,"g":"web"},{"n":"BaaRai/ARTEX","d":"ARTEX: AI autonomous penetration testing system. Self-hosted, model-agnostic, evidence-backed findings. Community continuation of Autumn-27/ARTEX, …","s":44172,"f":15840,"l":"Go","t":["ai","ai-agents","artex","autonomous-agents"],"p":"2026-12-17","c":"2026-10-08","k":"AGPL-3.0","h":0,"g":"security"},{"n":"sxyazi/yazi","d":"💥 Blazing fast terminal file manager written in Rust, based on async I/O.","s":44121,"f":1097,"l":"Rust","t":["android","asyncio","cli","command-line"],"p":"2026-12-16","c":"2023-07-08","k":"MIT","h":1,"g":"produktif"},{"n":"ShareX/ShareX","d":"ShareX is a free and open-source application that enables users to capture or record any area of their screen with a single keystroke. It also supp…","s":42334,"f":4171,"l":"C#","t":["avalonia","capture","color-picker","csharp"],"p":"2026-12-12","c":"2013-10-08","k":"GPL-3.0","h":1,"g":"produktif"},{"n":"CorentinTh/it-tools","d":"Collection of handy online tools for developers, with great UX.","s":41504,"f":5648,"l":"Vue","t":["converter","developer-productivity","developer-tools","frontend"],"p":"2026-12-15","c":"2020-04-05","k":"GPL-3.0","h":1,"g":"produktif"},{"n":"vuetifyjs/vuetify","d":"🐉 Vue Component Framework","s":41059,"f":7115,"l":"TypeScript","t":["javascript","material","material-components","material-design"],"p":"2026-12-16","c":"2016-09-12","k":"NOASSERTION","h":1,"g":"web"},{"n":"chakra-ui/chakra-ui","d":"Chakra UI is a component system for building SaaS products with speed ⚡️","s":40803,"f":3657,"l":"TypeScript","t":["a11y","accessible","ark-ui","chakra-ui"],"p":"2026-12-17","c":"2019-08-17","k":"MIT","h":1,"g":"web"},{"n":"Dokploy/dokploy","d":"Open Source Alternative to Vercel, Netlify and Heroku.","s":39102,"f":3271,"l":"TypeScript","t":["agents","ai","backend","backups"],"p":"2026-12-16","c":"2024-04-19","k":"NOASSERTION","h":1,"g":"devops"},{"n":"khoj-ai/khoj","d":"Your AI second brain. Self-hostable. Get answers from the web or your docs. Build custom agents, schedule automations, do deep research. Turn any o…","s":38457,"f":2597,"l":"Python","t":["agent","ai","assistant","chat"],"p":"2026-08-02","c":"2021-08-16","k":"AGPL-3.0","h":1,"g":"produktif"},{"n":"KnifeLemon/Filee","d":"Free, open-source file converter. Convert 300+ formats offline by drag & drop — images, PDF, Word, Excel, PowerPoint, HWP/HWPX, video, audio, e-boo…","s":37053,"f":2091,"l":"C#","t":["audio-converter","avalonia","batch-conversion","converter"],"p":"2026-12-17","c":"2026-09-29","k":"MIT","h":1,"g":"lain"},{"n":"raysan5/raylib","d":"A simple and easy-to-use library to enjoy videogames programming","s":36010,"f":3440,"l":"C","t":["android","c","embedded","esp32"],"p":"2026-12-16","c":"2013-10-24","k":"Zlib","h":1,"g":"game"},{"n":"awesome-foss/awesome-sysadmin","d":"A curated list of amazingly awesome open-source sysadmin resources.","s":35962,"f":2146,"l":null,"t":["awesome","awesome-list","devops","list"],"p":"2026-10-22","c":"2014-12-23","k":"NOASSERTION","h":1,"g":"devops"},{"n":"floci-io/floci","d":"Light, fluffy, and always free - The AWS Local Emulator alternative","s":32579,"f":3662,"l":"Java","t":["aws","aws-emulation","devops","docker"],"p":"2026-12-17","c":"2026-02-18","k":"MIT","h":1,"g":"devops"},{"n":"dokku/dokku","d":"A docker-powered PaaS that helps you build and manage the lifecycle of applications","s":32273,"f":2100,"l":"Go","t":["buildpack","containers","devops","docker"],"p":"2026-12-17","c":"2013-06-08","k":"MIT","h":1,"g":"devops"},{"n":"wheresryan22/anatomy","d":"An agent skill for creating detailed, interactive isometric illustrations of real-world machines and complex systems. Generates polished SVGs with …","s":31670,"f":2728,"l":"JavaScript","t":["agent-skill","open-source","svg","vizualization"],"p":"2026-10-18","c":"2026-10-08","k":"MIT","h":1,"g":"lain"},{"n":"kestra-io/kestra","d":"Orchestrate everything, everywhere. The open-source control plane for workflows across data, infrastructure, business processes and AI agents. Decl…","s":30537,"f":3559,"l":"Java","t":["ai-agents","automation","control-plane","data-engineering"],"p":"2026-12-16","c":"2019-08-24","k":"Apache-2.0","h":1,"g":"devops"},{"n":"4ian/GDevelop","d":"🎮 Open-source, cross-platform 2D/3D/multiplayer game engine designed for everyone.","s":30137,"f":1737,"l":"JavaScript","t":["2d-game","2d-game-engine","3d","3d-game"],"p":"2026-12-17","c":"2014-06-29","k":"NOASSERTION","h":1,"g":"game"},{"n":"BabylonJS/Babylon.js","d":"Babylon.js is a powerful, beautiful, simple, and open game and rendering engine packed into a friendly JavaScript framework.","s":26683,"f":3785,"l":"TypeScript","t":["3d","babylon","game-development","game-engine"],"p":"2026-12-16","c":"2013-06-27","k":"Apache-2.0","h":1,"g":"game"},{"n":"lucide-icons/lucide","d":"Beautiful & consistent icon toolkit made by the community. Lucide is an open-source icon library that provides 2000+ vector (svg) files for display…","s":26550,"f":1801,"l":"TypeScript","t":["feather-icons","figma","icons","react"],"p":"2026-12-16","c":"2020-06-08","k":"NOASSERTION","h":1,"g":"web"},{"n":"libgdx/libgdx","d":"Desktop/Android/HTML5/iOS Java game development framework","s":25625,"f":6532,"l":"Java","t":["2d","3d","android","cross-platform"],"p":"2026-12-12","c":"2012-08-10","k":"Apache-2.0","h":1,"g":"game"},{"n":"milanm/DevOps-Roadmap","d":"DevOps Roadmap for 2026. with learning resources","s":21117,"f":3580,"l":null,"t":["aws","azure","computer-science","continous-delivery"],"p":"2026-11-23","c":"2022-10-23","k":"Apache-2.0","h":1,"g":"belajar"},{"n":"dariubs/GoBooks","d":"List of Golang books","s":19847,"f":2245,"l":"Go","t":["awesome","awesome-go","awesome-golang","awesome-list"],"p":"2026-10-14","c":"2015-05-05","k":null,"h":0,"g":"belajar"},{"n":"radix-ui/primitives","d":"Radix Primitives is an open-source UI component library for building high-quality, accessible design systems and web apps. Maintained by @workos.","s":19812,"f":1380,"l":"TypeScript","t":["accessibility","colors","component-library","design-systems"],"p":"2026-12-16","c":"2020-06-19","k":"MIT","h":1,"g":"web"},{"n":"MoienTajik/AspNetCore-Developer-Roadmap","d":"Roadmap to becoming an ASP.NET Core developer in 2026","s":19675,"f":2514,"l":null,"t":["asp-net-core","aspnet-core","aspnetcore","blazor"],"p":"2026-12-15","c":"2019-02-06","k":null,"h":0,"g":"belajar"},{"n":"kitao/pyxel","d":"A retro game engine for Python","s":18735,"f":982,"l":"Rust","t":["game","game-development","game-engine","gamedev"],"p":"2026-12-16","c":"2018-06-10","k":"NOASSERTION","h":0,"g":"game"},{"n":"tusen-ai/naive-ui","d":"A Vue 3 Component Library. Fairly Complete. Theme Customizable. Uses TypeScript. Fast.","s":18645,"f":1869,"l":"TypeScript","t":["component-library","ui-components","vue","vue-typescript"],"p":"2026-11-14","c":"2021-06-04","k":"MIT","h":1,"g":"web"},{"n":"opf/openproject","d":"OpenProject is the leading open source project management software for product, project and portfolio management. A powerful Jira alternative with …","s":18378,"f":3953,"l":"Ruby","t":["agile-development","angular","bcf","boards"],"p":"2026-12-17","c":"2012-11-28","k":"GPL-3.0","h":1,"g":"belajar"},{"n":"ellisonleao/magictools","d":":video_game: :pencil: A list of Game Development resources to make magic happen.","s":18059,"f":1458,"l":"Markdown","t":["art","awesome","awesome-list","board-games"],"p":"2026-12-11","c":"2014-07-17","k":"MIT","h":0,"g":"game"},{"n":"OpenRA/OpenRA","d":"Open Source real-time strategy game engine for early Westwood games such as Command & Conquer: Red Alert written in C# using SDL and OpenGL. Runs o…","s":17979,"f":3150,"l":"C#","t":["command-and-conquer","cross-platform","csharp","dotnet"],"p":"2026-11-22","c":"2010-10-04","k":"GPL-3.0","h":1,"g":"game"},{"n":"adobe/react-spectrum","d":"A collection of libraries and tools that help you build adaptive, accessible, and robust user experiences.","s":16143,"f":1693,"l":"TypeScript","t":["accessibility","design-systems","react","react-components"],"p":"2026-12-17","c":"2019-09-13","k":"Apache-2.0","h":1,"g":"web"},{"n":"marko-js/marko","d":"A declarative, HTML-based language that makes building web apps fun","s":14487,"f":663,"l":"JavaScript","t":["client-side-rendering","dom","frontend","isomorphic"],"p":"2026-12-16","c":"2014-01-07","k":"MIT","h":1,"g":"web"},{"n":"m3y54m/Embedded-Engineering-Roadmap","d":"Comprehensive roadmap for aspiring Embedded Systems Engineers, featuring a curated list of learning resources","s":14163,"f":1377,"l":"JavaScript","t":["electronics","electronics-engineering","embedded","embedded-developer"],"p":"2026-12-09","c":"2023-07-25","k":"CC-BY-SA-4.0","h":1,"g":"belajar"},{"n":"OffcierCia/DeFi-Developer-Road-Map","d":"DeFi Developer roadmap is a curated Developer handbook which includes a list of the best tools for DApps development, resources and references!","s":10910,"f":1349,"l":"Python","t":["awesome","awesome-list","blockchain","curated-list"],"p":"2026-11-03","c":"2021-06-20","k":"NOASSERTION","h":1,"g":"belajar"},{"n":"liyupi/codefather","d":"程序员鱼皮的编程宝典 ⭐️ 2026年最全编程学习路线图！包含Java学习路线、前端学习路线、Python学习路线、C++学习路线、算法学习路线、计算机基础学习路线、AI应用开发学习路线、AI Agent开发学习路线等。提供编程入门教程、AI大模型应用开发教程、RAG开发实战、MCP开发教程、…","s":9252,"f":1368,"l":"TypeScript","t":["ai","ai-agents","algorithm","backend"],"p":"2026-11-29","c":"2021-04-20","k":null,"h":1,"g":"belajar"},{"n":"mouredev/roadmap-retos-programacion","d":"Ruta de estudio basada en ejercicios de código de la comunidad MoureDev para aprender y practicar lógica usando cualquier lenguaje de programación.","s":9028,"f":6476,"l":"Python","t":["c-plus-plus","c-sharp","dart","ejercicios"],"p":"2026-12-16","c":"2023-12-18","k":"Apache-2.0","h":1,"g":"belajar"},{"n":"github/roadmap","d":"GitHub public roadmap","s":9006,"f":1889,"l":null,"t":["github","github-enterprise","roadmap"],"p":"2026-12-10","c":"2020-03-31","k":"CC-BY-4.0","h":0,"g":"belajar"},{"n":"huggingface/evaluate","d":"🤗 Evaluate: A library for easily evaluating machine learning models and datasets.","s":2499,"f":397,"l":"Python","t":["evaluation","machine-learning"],"p":"2026-11-16","c":"2022-03-30","k":"Apache-2.0","h":1,"g":"ai"},{"n":"isair/jarvis","d":"A 100% private and local AI assistant for your desktop. Always present, able to jump into conversations. Supports unlimited MCP tools and unlimited…","s":2497,"f":505,"l":"Python","t":["ai","ai-assistant","assistant","health"],"p":"2026-12-17","c":"2025-08-19","k":"NOASSERTION","h":1,"g":"ai"},{"n":"mckinsey/causalnex","d":"A Python library that helps data scientists to infer causation rather than observing correlation.","s":2489,"f":295,"l":"Python","t":["bayesian-inference","bayesian-networks","causal-inference","causal-models"],"p":"2026-08-31","c":"2019-12-12","k":"NOASSERTION","h":1,"g":"ai"},{"n":"Lightning-AI/torchmetrics","d":"Machine learning metrics for distributed, scalable PyTorch applications.","s":2487,"f":628,"l":"Python","t":["analyses","data-science","deep-learning","machine-learning"],"p":"2026-12-07","c":"2020-12-22","k":"Apache-2.0","h":1,"g":"ai"},{"n":"metarank/metarank","d":"A low code Machine Learning personalized ranking service for articles, listings, search results, recommendations that boosts user engagement. A fri…","s":2463,"f":113,"l":"Scala","t":["automl","data-engineering","data-science","deep-learning"],"p":"2026-12-16","c":"2020-08-19","k":"Apache-2.0","h":1,"g":"ai"},{"n":"TorchIO-project/torchio","d":"Medical imaging processing for AI applications.","s":2461,"f":305,"l":"Python","t":["augmentation","data-augmentation","deep-learning","machine-learning"],"p":"2026-11-13","c":"2019-11-26","k":"Apache-2.0","h":1,"g":"ai"},{"n":"DorsaRoh/Machine-Learning","d":"ML from scratch","s":2448,"f":192,"l":"Jupyter Notebook","t":["machine-learning"],"p":"2026-11-10","c":"2024-08-01","k":"MIT","h":0,"g":"ai"},{"n":"hitsz-ids/synthetic-data-generator","d":"SDG is a specialized framework designed to generate high-quality structured tabular data.","s":2444,"f":394,"l":"Python","t":["agent","data-generator","deep-learning","gan"],"p":"2026-12-07","c":"2023-08-10","k":"Apache-2.0","h":0,"g":"ai"},{"n":"aws-samples/aws-machine-learning-university-accelerated-nlp","d":"Machine Learning University: Accelerated Natural Language Processing Class","s":2434,"f":630,"l":"Jupyter Notebook","t":["deep-learning","gluon","machine-learning","mxnet"],"p":"2026-12-07","c":"2020-08-07","k":"NOASSERTION","h":0,"g":"ai"},{"n":"alan-ai/alan-sdk-web","d":"The Self-Coding System for Your App — Alan AI SDK for Web","s":2419,"f":110,"l":null,"t":["ai","ai-assistant","ai-chat","ai-chat-bot"],"p":"2026-10-30","c":"2019-10-23","k":null,"h":1,"g":"ai"},{"n":"TypeWhisper/typewhisper-mac","d":"Local speech-to-text for macOS  on-device AI, fully private, optional cloud","s":1988,"f":170,"l":"Swift","t":["apple-silicon","dictation","macos","on-device"],"p":"2026-12-17","c":"2026-02-12","k":"GPL-3.0","h":0,"g":"security"},{"n":"javascript-tutorial/ko.javascript.info","d":"모던 JavaScript 튜토리얼(The Modern JavaScript Tutorial in Korean )","s":1983,"f":851,"l":"HTML","t":["javascript","korean","learning","tutorial"],"p":"2026-12-14","c":"2018-11-26","k":"NOASSERTION","h":1,"g":"belajar"},{"n":"zhitongblog/solomd","d":"A markdown editor — and the bridge to your LLM. Local-first, MIT, ~15 MB. Bundled MCP server lets Claude Code / Codex / Cursor drive your vault dir…","s":1951,"f":148,"l":"TypeScript","t":["ai","android","autogit","byok"],"p":"2026-12-14","c":"2026-04-08","k":"MIT","h":1,"g":"produktif"},{"n":"meganz/MEGAsync","d":"Easy automated syncing between your computers and your MEGA Cloud Drive","s":1941,"f":313,"l":"C++","t":["cloud","end-to-end-encryption","mega","privacy"],"p":"2026-12-16","c":"2016-02-10","k":"NOASSERTION","h":0,"g":"security"},{"n":"john-smilga/react-course-v3","d":"React from the basics to full stack Next.js: TypeScript, React Query, Redux Toolkit, Prisma and Stripe.","s":1935,"f":1162,"l":"TypeScript","t":["nextjs","postgresql","prisma","react"],"p":"2026-12-16","c":"2022-12-06","k":null,"h":1,"g":"belajar"},{"n":"ashvardanian/less_slow.cpp","d":"Playing around \"Less Slow\" coding practices in C++ 20, C, CUDA, PTX, & Assembly, from numerics & SIMD to coroutines, ranges, exception handling, ne…","s":1934,"f":83,"l":"C++","t":["assembly","assembly-language","avx512","benchmark"],"p":"2026-12-03","c":"2022-03-03","k":"Apache-2.0","h":1,"g":"belajar"},{"n":"czl9707/build-your-own-openclaw","d":"A step-by-step guide to build your own AI agent.","s":1931,"f":321,"l":"Python","t":["ai-agent","build-your-own-x","llm","python"],"p":"2026-11-20","c":"2026-03-11","k":"MIT","h":1,"g":"belajar"},{"n":"meganz/android","d":"MEGA Android App","s":1921,"f":410,"l":"Kotlin","t":["android","android-studio","end-to-end-encryption","java"],"p":"2026-11-30","c":"2016-05-04","k":"NOASSERTION","h":0,"g":"security"},{"n":"Ciao1019/ArcMD","d":"Proof that native MyGo apps can be works of art. ArcMD is an open-source Markdown editor delivering 120Hz fluid responsiveness—bringing Arc-inspire…","s":1909,"f":126,"l":"Go","t":["arc-inspired","cross-platform","desktop-app","golang"],"p":"2026-12-16","c":"2026-11-09","k":"MIT","h":1,"g":"produktif"},{"n":"ethereal-developers/OpenScan","d":"Document Scanner that protects your privacy","s":1903,"f":121,"l":"Dart","t":["android-app","document","open-source","privacy"],"p":"2026-10-17","c":"2020-06-25","k":"BSD-3-Clause","h":0,"g":"security"},{"n":"aptabase/aptabase","d":"✨ Open Source, Privacy-First and Simple Analytics for Mobile, Desktop and Web Apps","s":1900,"f":147,"l":"C#","t":["analytics","android","electron","flutter"],"p":"2026-12-16","c":"2023-03-25","k":"AGPL-3.0","h":1,"g":"security"},{"n":"KatrielMoses/MailAccess","d":"Free email OSINT tool, 5000+ platforms, identity clustering, breach detection. No API keys required. pip install mailaccess","s":1899,"f":169,"l":"Python","t":["cybersecurity","email","email-automation","email-marketing"],"p":"2026-12-02","c":"2026-05-18","k":"MIT","h":1,"g":"security"},{"n":"delibae/claude-prism","d":"An offline-first scientific writing workspace powered by Claude. LaTeX + Python + 100+ scientific skills all running locally.","s":1890,"f":183,"l":"TypeScript","t":["academic","ai","claude","claude-code"],"p":"2026-12-03","c":"2026-02-20","k":"MIT","h":1,"g":"security"},{"n":"iwe-org/iwe","d":"Markdown knowledge graph — LSP for your editor, CLI + MCP memory for your AI agents","s":1887,"f":97,"l":"Rust","t":["ai-agents","ai-memory","cli","helix"],"p":"2026-12-15","c":"2024-09-20","k":"Apache-2.0","h":1,"g":"produktif"},{"n":"muziing/PySide6-Code-Tutorial","d":"可能是最好的PySide6中文教程！用代码实例讲解PySide6，附优质Demos、图标库、QSS皮肤、相关文章等分享！","s":1886,"f":206,"l":"Python","t":["pyside6","python","qt6","tutorial"],"p":"2026-12-07","c":"2022-05-31","k":"GPL-3.0","h":0,"g":"belajar"},{"n":"wm94i/Work-Review","d":"Automatically tracks which apps you used, which websites you visited, and how much time you spent in each app throughout the day.","s":1869,"f":122,"l":"Rust","t":["ai","daily-report","dashboard","privacy"],"p":"2026-12-08","c":"2026-03-10","k":"MIT","h":1,"g":"security"},{"n":"paroj/gltut","d":"Learning Modern 3D Graphics Programming","s":1862,"f":462,"l":"C++","t":["opengl","tutorial"],"p":"2026-09-05","c":"2015-12-28","k":"MIT","h":1,"g":"belajar"},{"n":"Roy3838/Observer","d":"The micro-agent framework that monitors anything for you. Running on local models. Open Source.","s":1828,"f":162,"l":"TypeScript","t":["agent","agent-framework","agentic-ai","agents"],"p":"2026-12-16","c":"2025-02-05","k":"AGPL-3.0","h":1,"g":"security"},{"n":"Moustachauve/cookie-editor","d":"A powerful browser extension to create, edit and delete cookies","s":1824,"f":528,"l":"JavaScript","t":["android","browser-extension","chrome","chrome-extension"],"p":"2026-12-07","c":"2018-07-12","k":"GPL-3.0","h":1,"g":"security"},{"n":"mcpp-community/d2mcpp","d":"D2X | Modern C++ Core Language Features - \"A C++ tutorial project focused on practical\"","s":1821,"f":120,"l":"C++","t":["course","cpp","d2x","exercises"],"p":"2026-10-30","c":"2025-04-12","k":"NOASSERTION","h":1,"g":"belajar"},{"n":"belgattitude/nextjs-monorepo-example","d":"Collection of monorepo tips & tricks","s":1799,"f":226,"l":"TypeScript","t":["example","monorepo","nextjs","tutorial"],"p":"2026-12-12","c":"2020-08-18","k":"MIT","h":0,"g":"belajar"},{"n":"PCJones/usenet-guide","d":"Ein deutscher Einsteiger-Guide für das Usenet","s":1776,"f":29,"l":null,"t":["guide","tutorial","usenet"],"p":"2026-11-05","c":"2023-08-11","k":null,"h":0,"g":"belajar"},{"n":"nvpro-samples/vk_raytracing_tutorial_KHR","d":"Ray tracing examples and tutorials using VK_KHR_ray_tracing","s":1755,"f":174,"l":"C++","t":["raytracing","tutorial","vulkan"],"p":"2026-09-20","c":"2020-03-31","k":"Apache-2.0","h":1,"g":"belajar"},{"n":"Lifeforge-app/lifeforge","d":"A self-hosted solution to streamline and organize all aspects of your life.","s":1743,"f":147,"l":"TypeScript","t":["achievement-management","calendar","code-time-tracking","finance-management"],"p":"2026-12-17","c":"2023-11-22","k":"NOASSERTION","h":1,"g":"produktif"},{"n":"team-reflect/reflect-open","d":"Open-source Reflect rewrite: A local-first AI agent-friendly Markdown note-taking app","s":1654,"f":148,"l":"TypeScript","t":["agent","markdown","note-taking"],"p":"2026-12-16","c":"2026-06-09","k":"MIT","h":0,"g":"produktif"},{"n":"import-ai/omnibox","d":"OmniBox — Open-Source AI Knowledge Base. Collect web pages, videos, PDFs, and notes in one place. Summarize, chat with citations, and self-host via…","s":1592,"f":177,"l":"Python","t":["ai","ai-agent","ai-search","bookmark-manager"],"p":"2026-12-16","c":"2024-12-31","k":"Apache-2.0","h":1,"g":"produktif"},{"n":"srid/neuron","d":"Future-proof note-taking and publishing based on Zettelkasten (superseded by Emanote: https://github.com/srid/emanote)","s":1563,"f":145,"l":"Haskell","t":["blog","note-taking","static-site","zettelkasten"],"p":"2026-09-28","c":"2020-03-05","k":"AGPL-3.0","h":1,"g":"produktif"},{"n":"bholmesdev/hubble.md","d":"The best notepad for you and your agents","s":1550,"f":100,"l":"TypeScript","t":["markdown","note-taking"],"p":"2026-12-11","c":"2026-02-17","k":"MIT","h":1,"g":"produktif"},{"n":"RafaelBarbosatec/bonfire","d":"(RPG maker) Create RPG-style or similar games more simply with Flame.","s":1498,"f":196,"l":"Dart","t":["dart","flutter","flutter-package","game"],"p":"2026-12-17","c":"2020-03-13","k":"MIT","h":1,"g":"game"},{"n":"pnp/cli-microsoft365","d":"Manage Microsoft 365 and SharePoint Framework projects on any platform","s":1497,"f":428,"l":"TypeScript","t":["azure","azure-active-directory","cli","entra-id"],"p":"2026-12-12","c":"2017-10-12","k":"MIT","h":1,"g":"cli"},{"n":"emanuele-em/kanzo","d":"Self-hosted, sharable kanban for humans and agents. One 4.7 MB binary, 5 MB of RAM, 10 to 60 tokens per agent reply, starts in 3 ms, zero setup.","s":1497,"f":146,"l":"Rust","t":["ai-agents","claude-code","cli","codex"],"p":"2026-12-16","c":"2026-10-25","k":"AGPL-3.0","h":1,"g":"cli"},{"n":"callstack/reassure","d":"Performance testing companion for React and React Native","s":1497,"f":41,"l":"TypeScript","t":["hacktoberfest","performance","performance-testing","react"],"p":"2026-12-14","c":"2022-02-24","k":"MIT","h":1,"g":"web"},{"n":"hendisantika/List-All-Programming-Telegram-Group","d":"List of All Programming Telegram Group","s":1496,"f":360,"l":"Crystal","t":["android","group","groups","hacktoberfest"],"p":"2026-11-14","c":"2017-04-06","k":"CC0-1.0","h":0,"g":"indonesia"},{"n":"kubecolor/kubecolor","d":"Colorize your kubectl output","s":1495,"f":59,"l":"Go","t":["bash","cli","kubectl","kubectl-plugins"],"p":"2026-12-13","c":"2022-09-23","k":"MIT","h":1,"g":"cli"},{"n":"07akioni/xicons","d":"SVG Vue/React components integrated from fluentui-system-icons, ionicons, ant-design-icons, material-design-icons, Font-Awesome, tabler-icons and c…","s":1495,"f":67,"l":"JavaScript","t":["icons","react","vue"],"p":"2026-11-17","c":"2020-11-01","k":null,"h":1,"g":"web"},{"n":"liyupi/sql-father-frontend-public","d":"SQL Father（SQL 之父）模拟数据与建表 SQL 生成平台的开源 React 前端项目，由程序员鱼皮打造，面向前后端开发、测试与数据分析人员提供可视化建表、智能导入、SQL 与 Excel 导入、多样化模拟数据规则配置以及一键生成建表语句、测试数据、JSON、Java 与前端代码等功…","s":1495,"f":550,"l":"TypeScript","t":["admin-dashboard","ant-design","code-generator","data-generator"],"p":"2026-11-23","c":"2022-10-19","k":null,"h":1,"g":"web"},{"n":"add2cal/add-to-calendar-button","d":"Reliably create beautiful Add to Calendar Buttons, where people can add events to their calendars. Without the hustle and unsupported cases.","s":1493,"f":132,"l":"TypeScript","t":["add-event","add-to-calendar","add-to-calendar-button","angular"],"p":"2026-12-16","c":"2021-10-13","k":"NOASSERTION","h":1,"g":"web"},{"n":"zackees/transcribe-anything","d":"Multi-backend whisper app. Blazing fast. Mac-arm optimized. Easy install. Input a local file or url and this service will transcribe it using Whisp…","s":1492,"f":146,"l":"Python","t":["cli","diarization","python","speech-to-text"],"p":"2026-10-26","c":"2021-05-09","k":"MIT","h":1,"g":"cli"},{"n":"serversideup/spin","d":"🚀 Replicate your production environment locally using Docker. Just run \"spin up\". It's really that easy.","s":1492,"f":64,"l":"Shell","t":["development-environment","devops","docker","docker-compose"],"p":"2026-12-08","c":"2021-10-01","k":"GPL-3.0","h":1,"g":"devops"},{"n":"mohitk05/react-insta-stories","d":"A React component for Instagram like stories","s":1490,"f":255,"l":"TypeScript","t":["instagram","react","react-components","stories"],"p":"2026-10-20","c":"2019-01-23","k":"MIT","h":1,"g":"web"},{"n":"piomin/claude-ai-spring-boot","d":"Claude Code template for Spring Boot and cloud native ecosystem","s":1486,"f":469,"l":null,"t":["docker","flyway","junit","jwt"],"p":"2026-12-14","c":"2026-02-16","k":"Apache-2.0","h":0,"g":"devops"},{"n":"antoniorodr/cronboard","d":"A terminal-based dashboard for managing cron jobs locally and on servers.","s":1484,"f":63,"l":"Python","t":["cli","cron","cron-job","cron-jobs"],"p":"2026-11-27","c":"2025-10-10","k":"Apache-2.0","h":1,"g":"cli"},{"n":"OWASP/wrongsecrets","d":"Vulnerable app with examples showing how to not use secrets","s":1484,"f":678,"l":"HTML","t":["agents","ai","appsec","aws"],"p":"2026-12-16","c":"2020-08-19","k":"AGPL-3.0","h":1,"g":"devops"},{"n":"raylib-cs/raylib-cs","d":"C# bindings for raylib, a simple and easy-to-use library to learn videogames programming","s":1484,"f":105,"l":"C#","t":["csharp","gamedev","raylib"],"p":"2026-12-08","c":"2018-07-13","k":"Zlib","h":1,"g":"game"},{"n":"ealush/emoji-picker-react","d":"The most popular emoji picker for React — plug and play out of the box, or bring your own style system (Tailwind, shadcn/ui, CSS Modules, Emotion, …","s":1481,"f":214,"l":"TypeScript","t":["component","emoji","emoji-picker","emoji-picker-react"],"p":"2026-12-16","c":"2017-05-19","k":"MIT","h":1,"g":"web"},{"n":"ccbkkb/MicroWARP","d":"🚀 An 800KB RAM ultra-lightweight Cloudflare WARP SOCKS5 proxy in Docker. 仅需 800KB 内存的纯内核态 Cloudflare WARP 代理 - Docker","s":1481,"f":187,"l":"Shell","t":["alpine","bypass-dpi","cloudflare","cloudflare-warp"],"p":"2026-09-04","c":"2026-03-21","k":"MIT","h":0,"g":"devops"},{"n":"ViewTube/viewtube","d":"▶️ ViewTube: The open source, privacy-conscious way to enjoy your favorite YouTube content. Docs: https://viewtube.wiki","s":1481,"f":92,"l":"TypeScript","t":["docker","nuxt","streaming","subscriptions"],"p":"2026-12-17","c":"2019-07-18","k":"AGPL-3.0","h":1,"g":"devops"},{"n":"theoephraim/awesome-cloudflare-selfhosted","d":"🍊☁️ Open-source* apps that replace SaaS product + tools, running in your own Cloudflare account","s":1481,"f":97,"l":"JavaScript","t":["awesome","awesome-list","cloudflare","cloudflare-workers"],"p":"2026-12-01","c":"2026-09-15","k":"MIT","h":0,"g":"selfhost"},{"n":"growilabs/growi","d":":anchor: GROWI - Team collaboration software using markdown","s":1480,"f":254,"l":"TypeScript","t":["ai","docker","growi","javascript"],"p":"2026-12-17","c":"2017-02-16","k":"MIT","h":1,"g":"web"},{"n":"Demizo/Daily_You","d":"Private diary & mood journal","s":1480,"f":91,"l":"Dart","t":["diary","flutter","journal","markdown"],"p":"2026-12-17","c":"2023-08-05","k":"GPL-3.0","h":0,"g":"produktif"},{"n":"phil-r/react-native-looped-carousel","d":":carousel_horse: Looped carousel for React Native","s":1479,"f":299,"l":"TypeScript","t":["carousel","react","react-native"],"p":"2026-12-17","c":"2015-04-02","k":"MIT","h":0,"g":"web"},{"n":"Safe3/openresty-manager","d":"Modern, secure, and elegant server control panel, alternative to OpenResty Edge and Nginx Proxy Manager.","s":1479,"f":115,"l":"Go","t":["1panel","api-gateway","cdn","cockpit"],"p":"2026-12-01","c":"2025-04-29","k":"AGPL-3.0","h":1,"g":"selfhost"},{"n":"scrolltide/ai-studio-skill","d":"Free Claude skill for websites that move when you scroll: scroll films, layered parallax, self-drawing paths. Built from the real source of Scrollt…","s":1478,"f":172,"l":"JavaScript","t":["agent-skills","ai-website-builder","anthropic","claude-code"],"p":"2026-12-03","c":"2026-11-23","k":"NOASSERTION","h":1,"g":"web"},{"n":"playcanvas/splat-transform","d":"CLI tool and library for 3D Gaussian splat processing and conversion","s":1475,"f":189,"l":"TypeScript","t":["3d-gaussian-splatting","3dgs","cli","gaussian-splatting"],"p":"2026-12-16","c":"2024-12-19","k":"MIT","h":1,"g":"cli"},{"n":"Ozark-Connect/NetworkOptimizer","d":"Self-hosted optimization, monitoring (NMS), and security audit tool for UniFi Networks. Includes Wi-Fi Optimizer for wireless health scoring and ch…","s":1475,"f":53,"l":"C#","t":["bufferbloat","crowdsec","docker","homelab"],"p":"2026-12-17","c":"2025-12-09","k":"NOASSERTION","h":1,"g":"devops"},{"n":"rmanguinho/clean-react","d":"Sistema em ReactJs usando Hooks, Typescript, TDD, Clean Architecture, Design Patterns e SOLID principles","s":1474,"f":295,"l":"TypeScript","t":["clean-architecture","clean-code","design-pattern","hooks"],"p":"2026-09-09","c":"2020-05-12","k":"GPL-3.0","h":1,"g":"web"},{"n":"cooklang/cookcli","d":"Recipe Management CLI + embedded web-server in one binary","s":1474,"f":136,"l":"Rust","t":["cooklang","meal-planning","recipe-manager","recipe-website"],"p":"2026-12-15","c":"2021-01-18","k":"MIT","h":1,"g":"selfhost"},{"n":"measure-sh/measure","d":"Measure helps mobile teams monitor and fix crashes, ANRs, bugs, and performance issues. The open source alternative to Firebase Crashlytics.","s":1474,"f":95,"l":"TypeScript","t":["analytics","android","apm","crash-reporting"],"p":"2026-12-16","c":"2023-08-10","k":"Apache-2.0","h":1,"g":"selfhost"},{"n":"nixopus/nixopus","d":"Run production apps without thinking about infrastructure. On your server or ours. Fully agentic.","s":1472,"f":137,"l":"Go","t":["agents","ai","ai-agents","ci-cd"],"p":"2026-11-29","c":"2025-02-21","k":"NOASSERTION","h":1,"g":"selfhost"},{"n":"kuasar-io/kuasar","d":"A multi-sandbox container runtime that provides cloud-native, all-scenario multiple sandbox container solutions.","s":1469,"f":123,"l":"Rust","t":["cloud-hypervisor","cloud-native","cncf","containerd"],"p":"2026-12-04","c":"2022-08-02","k":"Apache-2.0","h":1,"g":"devops"},{"n":"GoogleCloudPlatform/cloud-builders","d":"Builder images and examples commonly used for Google Cloud Build","s":1468,"f":616,"l":"Go","t":["build","docker","google-cloud-build","google-cloud-platform"],"p":"2026-12-16","c":"2016-06-21","k":"Apache-2.0","h":1,"g":"devops"},{"n":"2shady4u/godot-sqlite","d":"GDExtension wrapper for SQLite (Godot 4.x+)","s":1468,"f":132,"l":"C++","t":["gamedev","godot","godot-addon","godot-plugin"],"p":"2026-09-19","c":"2019-03-12","k":"MIT","h":0,"g":"game"},{"n":"SamurAIGPT/postiz-cheap","d":"Free, open-source Postiz alternative: self-host a social media scheduler with an AI post writer, content calendar, and publishing across 8 platform…","s":1466,"f":258,"l":"JavaScript","t":["ai","ai-content-generation","content-calendar","content-scheduling"],"p":"2026-12-14","c":"2023-05-19","k":"MIT","h":0,"g":"selfhost"},{"n":"Bingeljell/image-to-3dlab","d":"AssetFurnace: the most complete open-source image-to-3D pipeline (Oct 2026). Prompt or picture → textured, rigged, animated game character, locally…","s":1464,"f":166,"l":"Python","t":["3d-generation","3d-models","animation","apple-silicon"],"p":"2026-12-16","c":"2026-08-02","k":"Apache-2.0","h":1,"g":"game"},{"n":"djeedai/bevy_hanabi","d":"🎆 Hanabi — a GPU particle system plugin for the Bevy game engine.","s":1464,"f":140,"l":"Rust","t":["bevy","bevy-plugin","effects","gamedev"],"p":"2026-12-16","c":"2022-01-27","k":"Apache-2.0","h":0,"g":"game"},{"n":"nucliweb/webperf-snippets","d":"Tested JavaScript snippets that measure and debug web performance. Your AI agent runs them for you, or you run them yourself in DevTools: the same …","s":1463,"f":92,"l":"JavaScript","t":["agent-skills","ai-agents","chrome-devtools","claude-code"],"p":"2026-12-16","c":"2022-05-17","k":"MIT","h":1,"g":"cli"},{"n":"runs-on/runs-on","d":"Self-hosted GitHub Actions runners made simple. For AWS. 10x cheaper, up to 2x faster, and unlimited caching. Best alternative to Actions Runner Co…","s":1462,"f":52,"l":null,"t":["aws","ci","cicd","cloudformation"],"p":"2026-12-10","c":"2023-12-09","k":"MIT","h":1,"g":"selfhost"},{"n":"obsei/obsei","d":"Open source, privacy-first Voice of Customer analytics. A self-hosted alternative to Enterpret and Unwrap that strips PII from feedback before any …","s":1461,"f":184,"l":"Python","t":["app-reviews","customer-experience","customer-feedback","customer-intelligence"],"p":"2026-12-16","c":"2020-10-25","k":"Apache-2.0","h":1,"g":"selfhost"},{"n":"metadist/synaplan","d":"Own the flow: open-source AI platform for your knowledge, models and channels! Access it on the web, WhatsApp, email, Outlook, Nextcloud & ownCloud…","s":1450,"f":181,"l":"PHP","t":["ai","ai-agents","anthropic","chat"],"p":"2026-12-17","c":"2025-03-30","k":"Apache-2.0","h":1,"g":"devops"},{"n":"azagaya/laigter","d":"Laigter: automatic normal map generator for sprites!","s":1444,"f":88,"l":"C++","t":["gamedev","normalmap"],"p":"2026-12-11","c":"2019-07-04","k":"GPL-3.0","h":1,"g":"game"},{"n":"Houseofmvps/codesight","d":"Universal AI context generator. Saves thousands of tokens per conversation in Claude Code, Cursor, Copilot, Codex, and more.","s":1439,"f":129,"l":"TypeScript","t":["ai","claude","cli","code-analysis"],"p":"2026-07-27","c":"2026-04-04","k":"MIT","h":1,"g":"cli"},{"n":"openclaw/imsg","d":"CLI for Apple's Messages.app so your agent can send and receive text messages/iMessages.","s":1437,"f":214,"l":"Swift","t":["cli","imessage"],"p":"2026-12-12","c":"2025-12-05","k":"MIT","h":1,"g":"cli"},{"n":"ekristen/aws-nuke","d":"Remove all the resources from an AWS account","s":1436,"f":162,"l":"Go","t":["aws","cli","cosign","github-actions"],"p":"2026-12-15","c":"2021-11-19","k":"MIT","h":1,"g":"cli"},{"n":"zenstory-ai/novel-to-game","d":"小说改游戏 Agent 技能包：通读拆书、玩法与美术策划、代码构建与盲玩验收，支持网页、互动影游与微信/抖音/TapTap 小游戏 ｜ Agent skills for adapting novels into playable games","s":1405,"f":200,"l":"Markdown","t":["agent-skills","ai-agents","ai-game-development","claude-code"],"p":"2026-11-27","c":"2026-07-18","k":"MIT","h":1,"g":"game"},{"n":"playcanvas/editor","d":"Browser-based visual editor for building WebGL, WebGPU, WebXR apps","s":1392,"f":238,"l":"TypeScript","t":["3d-editor","editor","frontend","game-development"],"p":"2026-12-16","c":"2020-01-30","k":"MIT","h":1,"g":"game"},{"n":"Thraka/SadConsole","d":"A .NET ascii/ansi console engine written in C# for MonoGame and SFML. Create your own text roguelike (or other) games!","s":1389,"f":129,"l":"C#","t":["ansi","ascii","c-sharp","console"],"p":"2026-11-29","c":"2014-03-29","k":"MIT","h":0,"g":"game"},{"n":"cahyadsn/wilayah","d":"Kode dan Data Wilayah Administrasi & Pulau Indonesia sesuai Kepmendagri No 300.2.2-2430 Tahun 2025  dengan PHP+MySQL+AJaX. Demo link : https://wila…","s":1369,"f":434,"l":"SQL","t":["2025","data","indonesia","kepmendagri"],"p":"2026-12-14","c":"2017-01-16","k":"MIT","h":1,"g":"indonesia"},{"n":"ProwlEngine/Prowl","d":"An Open Source C# 3D Game Engine under MIT license, inspired by Unity and featuring a complete editor","s":1359,"f":154,"l":"C#","t":["3d","3d-engine","3d-graphics","editor"],"p":"2026-12-17","c":"2023-11-13","k":"MIT","h":0,"g":"game"},{"n":"journiv/journiv-app","d":"Journiv - Self hosted private journaling app","s":1284,"f":60,"l":"JavaScript","t":["homelab","journal","journaling-app","mood"],"p":"2026-12-17","c":"2025-10-20","k":"NOASSERTION","h":1,"g":"produktif"},{"n":"lakasir/lakasir","d":"POS open-source, simple things only need simple solutions","s":931,"f":350,"l":"PHP","t":["expense-tracker","finance","freesoftware","gratis"],"p":"2026-12-17","c":"2020-06-22","k":"GPL-3.0","h":1,"g":"indonesia"},{"n":"bebasid/bebasid","d":"bebasid dapat membantu membuka halaman situs web yang diblokir dengan memanfaatkan hosts file.","s":927,"f":253,"l":"Shell","t":["anticensorhip","anticensorship","bebasid","bypass"],"p":"2026-12-15","c":"2020-03-02","k":"MIT","h":1,"g":"indonesia"},{"n":"GitIndonesia/awesome-indonesia-repo","d":"A curated list of amazingly awesome repository created and contributed by Indonesian people.","s":774,"f":306,"l":"Jupyter Notebook","t":["awesome-list","hacktoberfest","indonesia","repository"],"p":"2026-12-15","c":"2016-02-29","k":"CC-BY-4.0","h":0,"g":"indonesia"},{"n":"bellshade/Javascript","d":"Repositori untuk belajar pemrograman Javascript dalam bahasa Indonesia","s":405,"f":177,"l":"JavaScript","t":["hacktoberfest","indonesia","javascript"],"p":"2026-12-14","c":"2021-08-14","k":"MIT","h":0,"g":"indonesia"},{"n":"fzn0x/idx","d":"IDX - Analyze the Indonesian stock market (IDX/IHSG) from web terminal, CLI, or any AI agents via MCP server. IHSG Prices, Fundamentals, and Screen…","s":287,"f":39,"l":"Rust","t":["analytics","cli","finance","idx"],"p":"2026-12-11","c":"2026-10-16","k":"MIT","h":1,"g":"indonesia"},{"n":"asiifdev/business-leads-ai-automation","d":"Open-source AI sales & marketing OS: find leads, draft outreach in your own voice, approve, close. Self-host or use alatpintar.id","s":282,"f":75,"l":"TypeScript","t":["ai-agent","ai-marketing","b2b-sales","business-automation"],"p":"2026-12-12","c":"2025-07-05","k":"AGPL-3.0","h":1,"g":"indonesia"},{"n":"kresnasatya/api-harilibur","d":"API Hari Libur Nasional di Indonesia.","s":240,"f":30,"l":"JavaScript","t":["api","hacktoberfest","indonesia","libur-nasional"],"p":"2026-11-28","c":"2021-05-25","k":null,"h":1,"g":"indonesia"}],D0=D.slice(),NOW=new Date('2026-12-17').getTime();
+const CAT={ai:'AI & ML',cli:'CLI',web:'Web & UI',devops:'DevOps',selfhost:'Self-hosted',belajar:'Belajar',security:'Keamanan',game:'Game',produktif:'Produktivitas',indonesia:'Indonesia',lain:'Lainnya'};
+const BL={new:'Baru',gem:'Hidden gem',trend:'Naik daun',landmark:'Klasik',shield:'Terawat'};
+const COLS=[['all','Semua','grid'],['new','Baru','spark'],['gem','Hidden gem','gem'],['trend','Naik daun','trend'],['landmark','Klasik','landmark'],['shield','Terawat','shield'],['fav','Favorit','bookmark']];
+const LC={JavaScript:'#f1e05a',TypeScript:'#3178c6',Python:'#3572a5',Go:'#00add8',Rust:'#dea584',Java:'#b07219','C++':'#f34b7d',C:'#6e7681','C#':'#178600',Ruby:'#cc342d',PHP:'#4f5d95',Kotlin:'#a97bff',Swift:'#f05138',Shell:'#89e051',Dart:'#00b4ab',Vue:'#41b883',HTML:'#e34c26',Lua:'#3b5bdb',Zig:'#ec915c'};
+const W=[['Kesehatan',25,'Seberapa baru repo terakhir diperbarui.'],['Popularitas',20,'Jumlah star dalam skala logaritmik.'],['Momentum',20,'Rata-rata star baru per hari sejak repo dibuat.'],['Kelengkapan',20,'Lisensi, topik, situs web, dan deskripsi.'],['Komunitas',15,'Jumlah fork sebagai tanda dipakai orang lain.']];
+let st={f:[],r:{}},cur='';try{Object.assign(st,JSON.parse(localStorage.getItem('nemu')||'{}'))}catch(_){}
+if(!Array.isArray(st.f))st.f=[];if(!st.r||typeof st.r!=='object')st.r={};if(st.th!=='dark'&&st.th!=='light')delete st.th;
+const num=v=>Math.max(0,Number(v)||0),str=v=>typeof v==='string'?v:'';
+const safe=r=>r&&/^[\w-]+\/[\w.-]+$/.test(r.n)?Object.assign(r,{d:str(r.d),s:num(r.s),f:num(r.f),l:str(r.l)||null,t:Array.isArray(r.t)?r.t.filter(x=>typeof x==='string'):[],p:str(r.p),c:str(r.c),k:str(r.k)||null,...(r.di!=null&&{di:!L.okTr||L.okTr(str(r.d),str(r.di))?str(r.di).slice(0,800):''})}):null;
+const save=()=>{try{localStorage.setItem('nemu',JSON.stringify(st))}catch(_){}};
+const $=s=>document.querySelector(s),e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const ic=(n,c='')=>`<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const k=n=>n>=999500?(n/1e6).toFixed(1).replace('.0','')+'jt':n>=1e3?(n/1e3).toFixed(n>=1e4?0:1).replace('.0','')+'rb':n;
+const dd=s=>(NOW-new Date(s))/864e5,lg=Math.log10,fd=s=>isNaN(new Date(s))?'-':new Date(s).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'});
+const S5=ic('star').repeat(5),rate=v=>`<span class="rt" role="img" aria-label="Rating ${v} dari 5"><span>${S5}</span><span class="fg" style="width:${v*20}%">${S5}</span></span>`;
+const prep=r=>{r.d=L.clean(r.d);return Object.assign(r,L.scoreRepo(r,NOW),{id:L.idDesc(r,NOW)})};
+D=D.map(safe).filter(Boolean);D0=D.slice();D.forEach(prep);
+let why='',src=0;
+const meta=(lv,t)=>{src=lv;const lc={};D.forEach(r=>r.l&&(lc[r.l]=(lc[r.l]||0)+1));const s=$('#lg'),v=s.value,nl=Object.keys(lc).length;
+s.innerHTML='<option value="">Semua bahasa</option>'+Object.entries(lc).sort((a,b)=>b[1]-a[1]).map(([l])=>`<option>${e(l)}</option>`).join('');if(v&&!lc[v])s.add(new Option(v));s.value=v;
+const w=why?' Supabase: '+why+'.':'',n=D.length;
+$('#inf').innerHTML=`<i class="dot${lv===1?' ok':''}"></i>`+e(lv===1?`Data langsung: ${total||n} repo tersimpan. Sinkron ${t?new Date(t).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):'-'}.`:lv===2?`Dari GitHub: ${n} repo.${w}`:lv===3?`Data tersimpan di perangkat: ${n} repo.${w}`:`Data cadangan: ${n} repo.${w}`)+(lv===1?'':' <button class="rl" data-retry>Coba lagi</button>')};
+meta(0);$('#inf').textContent='Menyambungkan ke data langsung…';
+$('#ex').innerHTML=W.map(w=>`<div><b>${w[0]}<span>${w[1]} poin</span></b><p>${w[2]}</p></div>`).join('');
+$('.hn').src=$('.lg').src;
+const F={q:'',col:'all',cat:'all',lg:'',rg:'0-1e9',so:'sc',lim:24};
+const list=()=>{const[lo,hi]=F.rg.split('-').map(Number),q=F.q.trim().toLowerCase();
+return D.filter(r=>(F.col==='all'||(F.col==='fav'?st.f.includes(r.n):r.bd.includes(F.col)))&&(F.cat==='all'||r.g===F.cat)&&(!F.lg||r.l===F.lg)&&r.s>=lo&&r.s<hi&&(!q||(hits.get(q)||new Set()).has(r.n)||(r.n+' '+r.d+' '+r.id+' '+(r.di||'')+' '+r.t.join(' ')+' '+(r.l||'')).toLowerCase().includes(q)))
+.sort((x,y)=>F.so==='p'?y.p.localeCompare(x.p):F.so==='s'?y.s-x.s:F.so==='m'?y.spd-x.spd:y.sc-x.sc)};
+const card=r=>{const[o,n]=r.n.split('/'),c=(typeof LC[r.l]==='string'?LC[r.l]:'#8b95a7'),f=st.f.includes(r.n);
+return `<article class="cd" style="--c:${c}" tabindex="0" data-o="${e(r.n)}"><div class="rw"><span class="av" style="background:${c}2e">${e(n[0].toUpperCase())}</span><div class="nm">${e(n)}<small>${e(o)}</small></div><button class="btn i fv" data-f="${e(r.n)}" aria-label="Simpan ke favorit" aria-pressed="${f}">${ic('bookmark',f?'on':'')}</button></div><p class="ds">${e(r.di||r.id)}</p><div class="rw bs">${r.bd.map(b=>`<span class="bx">${ic(b)}${BL[b]}</span>`).join('')}</div><div class="rw sp2"><div>${rate(r.rt)}<div class="mt"><span>${ic('star')}${k(r.s)}</span><span>${ic('fork')}${k(r.f)}</span><span><i class="dt" style="background:${c}"></i>${e(r.l||'-')}</span></div></div><span class="sc" style="--v:${r.sc}" title="Skor ${r.sc} dari 100"><b>${r.sc}</b></span></div></article>`};
+const chip=(a,key,v,l,i)=>`<button class="ch" data-${a}="${key}" aria-pressed="${v===key}">${i?ic(i):''}${e(l)}</button>`;
+const draw=()=>{const a=list(),x=document.activeElement,sel=x&&['data-col','data-cat','data-f','data-o'].map(q=>x.hasAttribute(q)&&`[${q}="${x.getAttribute(q)}"]`).find(Boolean);
+$('#col').innerHTML=COLS.map(([x,l,i])=>chip('col',x,F.col,l,i)).join('');
+$('#cat').innerHTML=[['all','Semua fungsi'],...Object.entries(CAT)].map(([x,l])=>chip('cat',x,F.cat,l)).join('');
+$('#rs').textContent=a.length+' repo ditemukan';
+$('#g').innerHTML=a.slice(0,F.lim).map(card).join('')||'<div class="em">Belum ada repo yang cocok. Ubah filter atau kata kunci pencarian.<br><button class="btn" data-reset>Hapus semua filter</button></div>';
+$('#mr').hidden=a.length<=F.lim&&!(plain()&&stamp&&next<total);renderLive();writeUrl();need();if(sel&&!cur&&$(sel))$(sel).focus({preventScroll:true})};
+const toast=t=>{const x=$('#ts');x.textContent=t;x.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>x.classList.remove('on'),1600)};
+const cp=async t=>{try{await navigator.clipboard.writeText(t)}catch(_){const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}a.remove();if(!ok)return toast('Gagal menyalin')}toast('Tersalin ke papan klip')};
+const shr=async()=>{const u=location.protocol.startsWith('http')?location.origin+location.pathname+'#'+cur:'https://github.com/'+cur;if(navigator.share)try{await navigator.share({title:cur,url:u});return}catch(x){if(x.name==='AbortError')return}cp(u)};
+const tgl=n=>{const i=st.f.indexOf(n);i<0?st.f.push(n):st.f.splice(i,1);save();draw();const b=$('#sh [data-f]');if(b&&cur===n){const f=st.f.includes(n);b.innerHTML=ic('bookmark',f?'on':'')+(f?'Tersimpan':'Simpan')}};
+let back=null,pushed=false;
+const lock=v=>document.querySelectorAll('.hd,main,.fb,.kat,.up').forEach(x=>x.inert=v);
+const hide=()=>{if(!cur)return;const n=cur;cur='';$('#ov').classList.remove('on');document.body.style.overflow='';lock(false);const b=back&&back.isConnected?back:$(`[data-o="${n}"]`);b&&b.focus({preventScroll:true})};
+const close=()=>{if(pushed){pushed=false;history.back()}else try{history.replaceState(null,'',location.pathname+location.search)}catch(_){}hide()};
+const go=n=>{back=document.activeElement;pushed=location.hash.slice(1)!==n;location.hash=n;op(n)};
+const route=()=>{const n=location.hash.slice(1);if(n===cur)return;if(D.some(x=>x.n===n))op(n);else{pushed=false;hide()}};
+const op=(n,nl)=>{const r=D.find(x=>x.n===n);if(!r)return;cur=n;const[o,nm]=n.split('/'),c=(typeof LC[r.l]==='string'?LC[r.l]:'#8b95a7'),f=st.f.includes(n),my=st.r[n]||0;
+$('#sh').innerHTML=`<div class="rw"><span class="av" style="background:${c}2e">${e(nm[0].toUpperCase())}</span><div class="nm"><b class="t">${e(nm)}</b><small>${e(o)}</small></div><button class="btn i" data-x aria-label="Tutup">${ic('x')}</button></div>
+<p class="ds full">${e(r.di||r.id)}</p>${r.di?`<p class="ds full">${e(r.id)}</p><p class="og">Paragraf pertama adalah terjemahan otomatis, bisa keliru.</p>`:''}<p class="og">Deskripsi asli: ${e(r.d)}</p>
+<div class="rw bs">${r.bd.map(b=>`<span class="bx">${ic(b)}${BL[b]}</span>`).join('')}</div>
+<div class="rw big"><span class="sc" style="--v:${r.sc}"><b>${r.sc}</b></span><div>${rate(r.rt)}<div class="mu">Rating ${r.rt.toFixed(1)} dari 5, skor otomatis ${r.sc} dari 100</div></div></div>
+<h3>Rincian skor</h3>${W.map((w,i)=>`<div class="bw"><span>${w[0]}</span><div class="bar"><i style="width:${r.b[i]/w[1]*100}%"></i></div><b>${r.b[i]}/${w[1]}</b></div>`).join('')}
+<div class="sg"><div>Star<b>${r.s.toLocaleString('id-ID')}</b></div><div>Fork<b>${r.f.toLocaleString('id-ID')}</b></div><div>Bahasa<b>${e(r.l||'-')}</b></div><div>Lisensi<b>${e(r.k&&r.k!=='NOASSERTION'?r.k:'Tidak ada')}</b></div><div>Update terakhir<b>${fd(r.p)}</b></div><div>Dibuat<b>${fd(r.c)}</b></div></div>
+<div class="rw bs">${r.t.map(t=>`<span class="bx">${e(t)}</span>`).join('')}</div>
+<h3>Rating kamu</h3><div class="rw">${[1,2,3,4,5].map(i=>`<button class="rb" data-r="${i}" aria-label="${i} bintang" style="color:${i<=my?'var(--st)':'var(--of)'}">${ic('star')}</button>`).join('')}</div>
+<h3>Clone</h3><div class="cl"><code>git clone https://github.com/${e(n)}.git</code><button class="btn i" data-c aria-label="Salin perintah">${ic('copy')}</button></div>
+<div class="rw acts"><a class="btn p" href="https://github.com/${e(n)}" target="_blank" rel="noopener noreferrer">${ic('ext')}Buka di GitHub</a><button class="btn" data-f="${e(n)}">${ic('bookmark',f?'on':'')}${f?'Tersimpan':'Simpan'}</button><button class="btn i" data-s aria-label="Bagikan">${ic('share')}</button></div>`;
+$('#ov').classList.add('on');$('#sh').scrollTop=0;document.body.style.overflow='hidden';lock(true);$('#sh').setAttribute('aria-label',n);if(!nl){$('#sh [data-x]').focus();live(n)}};
+const seen=new Set(),live=async n=>{if(seen.has(n))return;seen.add(n);try{const j=await(await fetch('https://api.github.com/repos/'+n)).json(),r=D.find(x=>x.n===n);
+if(!r||typeof j.stargazers_count!=='number'||typeof j.forks_count!=='number'||(j.stargazers_count===r.s&&j.forks_count===r.f))return;
+r.s=j.stargazers_count;r.f=j.forks_count;r.p=j.pushed_at||r.p;prep(r);draw();
+if(cur===n){const y=$('#sh').scrollTop;op(n,1);$('#sh [data-x]').focus({preventScroll:true});$('#sh').scrollTop=y}}catch(_){}};
+let busy=false,last=0,stamp='',ghNext=0,fail=0;
+const CK='nemu-cache3';
+const COL='select=name,description,description_id,stars,forks,language,topics,pushed_at,created_at,license,homepage,category';
+const done=new Set();let total=0,next=500;
+const okName=n=>/^[\w-]+\/[\w.-]+$/.test(n);
+const pull=async(key,qs)=>{if(!stamp||done.has(key))return;done.add(key);try{const a=await api(COL+qs);merge(D,conv(a));draw()}catch(_){done.delete(key)}};
+function need(){const v=encodeURIComponent,f=st.f.filter(okName);
+if(F.cat!=='all')pull('c'+F.cat,'&category=eq.'+v(F.cat)+'&order=stars.desc&limit=300');
+if(F.lg)pull('l'+F.lg,'&language=eq.'+v(F.lg)+'&order=stars.desc&limit=300');
+if(F.col==='fav'&&f.length)pull('f'+f.length,'&name=in.('+v(f.map(n=>'"'+n+'"').join())+')')}
+const dbSearch=()=>{const q=F.q.trim().replace(/[,()*%"\\:]/g,' ').slice(0,60).trim();if(q.length<2)return;const w=encodeURIComponent('*'+q+'*');
+return pull('q'+q.toLowerCase(),`&or=(name.ilike.${w},description.ilike.${w},description_id.ilike.${w})&order=stars.desc&limit=100`)};
+const get=async(url,opt)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),25000);try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}};
+const api=p=>get(CFG.sb+'/rest/v1/repos?'+p,{headers:{apikey:CFG.key}});
+const conv=a=>a.filter(Boolean).map(w=>({...L.fromRow(w),di:w.description_id||''}));
+const extra=new Map(),hits=new Map(),liveBusy=new Set();let liveT=0,liveMsg=null;
+const merge=(base,add)=>{const m=new Map(base.map(x=>[x.n,x]));add.forEach(w=>{const x=safe(w);if(x)m.set(x.n,{...m.get(x.n),...x})});extra.forEach((x,k)=>m.has(k)||m.set(k,x));NOW=Date.now();D=[...m.values()];D.forEach(prep)};
+const keep=(t,a)=>{try{localStorage.setItem(CK,JSON.stringify({t,a}))}catch(_){}};
+const show=(lv,t)=>{meta(lv,Date.parse(t));draw();route()};
+const gh=async()=>{if(Date.now()<ghNext)return;ghNext=Date.now()+12e4;
+const res=await Promise.allSettled(L.plan().map(async([g,q])=>(await get('https://api.github.com/search/repositories?sort=stars&per_page=100&q='+encodeURIComponent(q))).items.map(i=>L.fromGh(i,g)).filter(Boolean)));
+const a=res.flatMap(x=>x.value||[]);if(!a.length)return;ghNext=Date.now()+36e5;merge(D,a);keep('',a);show(2)};
+const load=async q=>{if(busy||(q&&Date.now()-last<6e4))return;busy=true;last=Date.now();
+try{const r=await fetch(CFG.sb+'/rest/v1/repos?select=synced_at&order=synced_at.desc&limit=1',{headers:{apikey:CFG.key,prefer:'count=exact'}});if(!r.ok)throw new Error('HTTP '+r.status);
+total=+String(r.headers.get('content-range')).split('/')[1]||0;const[top]=await r.json();if(!top)throw new Error('tabel masih kosong');
+if(stamp&&Date.parse(top.synced_at)-Date.parse(stamp)<3*36e5){why='';fail=0;meta(1,Date.parse(stamp));need();return}
+const sets=await Promise.all(['&order=stars.desc,name&limit=500','&order=created_at.desc.nullslast&limit=200','&stars=lt.1500&order=pushed_at.desc.nullslast&limit=300'].map(x=>api(COL+x)));
+const rows=conv(sets.flat());merge(D0,rows);stamp=top.synced_at;keep(stamp,rows);done.clear();next=500;why='';fail=0;show(1,stamp);
+const h=location.hash.slice(1);if(okName(h)&&!cur)pull('n'+h,'&name=eq.'+encodeURIComponent(h)).then(route);dbSearch()}
+catch(x){why=x.name==='AbortError'?'koneksi terlalu lambat':x.name==='TypeError'?'tidak bisa dihubungi':x.message;
+meta(stamp?3:src===2?2:0);if(!stamp&&D.length<=D0.length)await gh();if(++fail<4)setTimeout(load,fail*4000)}
+finally{busy=false}};
+const renderLive=()=>{const q=F.q.trim();$('#lv').innerHTML=(F.col==='fav'&&st.f.length?'<button class="btn" data-cf>Salin daftar favorit</button>':'')+(q.length<2?'':`<button class="btn" data-live>Cari “${e(q.slice(0,40))}” di GitHub</button>`+(liveMsg&&liveMsg.q===q.toLowerCase()?`<span>${e(liveMsg.t)}</span>`:''))};
+const setLive=t=>{liveMsg={q:F.q.trim().toLowerCase(),t};renderLive()};
+const liveSearch=async(raw,manual)=>{const q=raw.trim().toLowerCase().slice(0,100);if(q.length<2||liveBusy.has(q)||(hits.has(q)&&!manual))return;
+liveBusy.add(q);setLive('Mencari di GitHub…');
+try{const m=q.match(/github\.com\/([\w-]+\/[\w.-]+)/)||q.match(/^([\w-]+\/[\w.-]+)$/);
+const items=m?[await get('https://api.github.com/repos/'+m[1].replace(/\.git$/,''))]:(await get('https://api.github.com/search/repositories?per_page=50&sort=stars&q='+encodeURIComponent(q+' in:name,description,topics'+(F.lg?` language:"${F.lg}"`:'')))).items;
+const found=items.map(i=>L.fromGh(i,'lain')).filter(Boolean).map(x=>safe(x)).filter(Boolean);
+found.forEach(x=>extra.set(x.n,x));hits.set(q,new Set(found.map(x=>x.n)));merge(D,found);draw();const hid=found.length-list().filter(r=>hits.get(q).has(r.n)).length;
+if(F.q.trim().toLowerCase().slice(0,100)===q)setLive(!found.length?'Tidak ada repo di GitHub yang cocok.':hid?`Ditemukan ${found.length} repo, ${hid} tersembunyi oleh filter.`:`Ditemukan ${found.length} repo dari GitHub.`)}
+catch(x){setLive(/40[39]|429/.test(x.message)?'Batas pencarian GitHub tercapai. Coba lagi sekitar 1 menit.':'Pencarian GitHub gagal: '+(x.name==='AbortError'?'koneksi lambat':x.message))}
+finally{liveBusy.delete(q)}};
+document.addEventListener('click',ev=>{const t=ev.target,g=s=>t.closest(s);let b;
+if(g('[data-cf]'))return cp(st.f.filter(n=>/^[\w-]+\/[\w.-]+$/.test(n)).map(n=>'https://github.com/'+n).join('\n'));
+if(g('[data-live]'))return liveSearch(F.q,true);
+if(g('[data-retry]')){fail=0;ghNext=0;$('#inf').textContent='Memuat ulang…';return load()}
+if(g('[data-reset]')){Object.assign(F,{q:'',col:'all',cat:'all',lg:'',rg:'0-1e9',lim:24});$('#q').value=$('#lg').value='';$('#rg').value='0-1e9';return draw()}
+if(b=g('[data-f]'))return tgl(b.dataset.f);
+if(b=g('[data-r]')){const v=+b.dataset.r;st.r[cur]=st.r[cur]===v?0:v;save();document.querySelectorAll('[data-r]').forEach(x=>x.style.color=+x.dataset.r<=st.r[cur]?'var(--st)':'var(--of)');return}
+if(g('[data-c]'))return cp('git clone https://github.com/'+cur+'.git');
+if(g('[data-s]'))return shr();
+if(g('[data-x]')||t.id==='ov')return close();
+if(b=g('[data-col]')){F.col=b.dataset.col;F.lim=24;return draw()}
+if(b=g('[data-cat]')){F.cat=b.dataset.cat;F.lim=24;return draw()}
+if(b=g('[data-o]'))go(b.dataset.o)});
+addEventListener('keydown',ev=>{if(ev.key==='Escape'&&cur)close();if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('.cd')){ev.preventDefault();go(ev.target.dataset.o)}if(ev.key==='/'&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){ev.preventDefault();$('#q').focus()}});
+$('#q').oninput=ev=>{F.q=ev.target.value;F.lim=24;draw();clearTimeout(liveT);liveT=setTimeout(async()=>{if(list().length<5){await dbSearch();if(list().length<5)liveSearch(F.q)}else dbSearch()},700)};
+$('#q').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();liveSearch(F.q,true);ev.target.blur()}});
+['lg','rg','so'].forEach(i=>$('#'+i).onchange=ev=>{F[i]=ev.target.value;F.lim=24;draw()});
+function plain(){return F.col==='all'&&F.cat==='all'&&!F.q&&!F.lg}
+$('#mo').onclick=()=>{F.lim+=24;draw();if(plain()&&list().length<F.lim+24&&next<total){const o=next;next+=500;pull('p'+o,'&order=stars.desc,name&limit=500&offset='+o)}};
+$('#rn').onclick=()=>{const a=list(),p=a.length?a:D;go(p[Math.random()*p.length|0].n)};
+const R=document.documentElement,dm=matchMedia('(prefers-color-scheme:dark)'),th=()=>R.dataset.theme||(dm.matches?'dark':'light'),sth=()=>{$('#tg').innerHTML=ic(th()==='dark'?'sun':'moon')};
+if(st.th)R.dataset.theme=st.th;sth();if(dm.addEventListener)dm.addEventListener('change',sth);
+$('#tg').onclick=()=>{const t=th()==='dark'?'light':'dark';R.dataset.theme=t;st.th=t;save();sth()};
+const sv=()=>{$('#g').classList.toggle('ls',!!st.v);$('#vw').innerHTML=ic(st.v?'grid':'list')};$('#vw').onclick=()=>{st.v=st.v?0:1;save();sv()};sv();
+addEventListener('hashchange',route);addEventListener('online',()=>{fail=0;load()});
+try{const c=JSON.parse(localStorage.getItem(CK));if(c&&c.a.length){merge(D,c.a);stamp=c.t||'';meta(stamp?3:2)}}catch(_){}
+readUrl();draw();route();load();if(F.q&&list().length<5)liveSearch(F.q);
+addEventListener('scroll',()=>{$('#up').hidden=scrollY<900},{passive:true});$('#up').onclick=()=>scrollTo({top:0,behavior:'smooth'});
+function readUrl(){const p=new URLSearchParams(location.search),c=p.get('cat'),k=p.get('col'),l=(p.get('lg')||'').slice(0,40);
+F.q=(p.get('q')||'').slice(0,100);$('#q').value=F.q;if(c&&Object.hasOwn(CAT,c))F.cat=c;if(COLS.some(x=>x[0]===k))F.col=k;
+if(l){const s=$('#lg');if(![...s.options].some(o=>o.value===l))s.add(new Option(l));s.value=F.lg=l}}setInterval(()=>{if(!document.hidden)load(1)},12e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(1)});
+function writeUrl(){const p=new URLSearchParams();for(const[k,d]of[['q',''],['cat','all'],['col','all'],['lg','']])if(F[k]!==d)p.set(k,F[k]);
+try{history.replaceState(history.state,'',(p.size?'?'+p:location.pathname)+location.hash)}catch(_){}}
+const gf=$('#gf');if(gf)gf.media='all';
