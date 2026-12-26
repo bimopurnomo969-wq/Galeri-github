@@ -22,7 +22,7 @@ let why='',src=0;
 const meta=(lv,t)=>{src=lv;const lc={};D.forEach(r=>r.l&&(lc[r.l]=(lc[r.l]||0)+1));const s=$('#lg'),v=s.value,nl=Object.keys(lc).length;
 s.innerHTML='<option value="">Semua bahasa</option>'+Object.entries(lc).sort((a,b)=>b[1]-a[1]).map(([l])=>`<option>${e(l)}</option>`).join('');if(v&&!lc[v])s.add(new Option(v));s.value=v;
 const w=why?' Supabase: '+why+'.':'',n=D.length;
-$('#inf').innerHTML=`<i class="dot${lv===1?' ok':''}"></i>`+e(lv===1?`Data langsung: ${n} repo, ${nl} bahasa. Sinkron ${t?new Date(t).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):'-'}.`:lv===2?`Dari GitHub: ${n} repo.${w}`:lv===3?`Data tersimpan di perangkat: ${n} repo.${w}`:`Data cadangan: ${n} repo.${w}`)+(lv===1?'':' <button class="rl" data-retry>Coba lagi</button>')};
+$('#inf').innerHTML=`<i class="dot${lv===1?' ok':''}"></i>`+e(lv===1?`Data langsung: ${total||n} repo tersimpan. Sinkron ${t?new Date(t).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):'-'}.`:lv===2?`Dari GitHub: ${n} repo.${w}`:lv===3?`Data tersimpan di perangkat: ${n} repo.${w}`:`Data cadangan: ${n} repo.${w}`)+(lv===1?'':' <button class="rl" data-retry>Coba lagi</button>')};
 meta(0);$('#inf').textContent='Menyambungkan ke data langsung…';
 $('#ex').innerHTML=W.map(w=>`<div><b>${w[0]}<span>${w[1]} poin</span></b><p>${w[2]}</p></div>`).join('');
 $('.hn').src=$('.lg').src;
@@ -38,7 +38,7 @@ $('#col').innerHTML=COLS.map(([x,l,i])=>chip('col',x,F.col,l,i)).join('');
 $('#cat').innerHTML=[['all','Semua fungsi'],...Object.entries(CAT)].map(([x,l])=>chip('cat',x,F.cat,l)).join('');
 $('#rs').textContent=a.length+' repo ditemukan';
 $('#g').innerHTML=a.slice(0,F.lim).map(card).join('')||'<div class="em">Belum ada repo yang cocok. Ubah filter atau kata kunci pencarian.<br><button class="btn" data-reset>Hapus semua filter</button></div>';
-$('#mr').hidden=a.length<=F.lim;renderLive();writeUrl();if(sel&&!cur&&$(sel))$(sel).focus({preventScroll:true})};
+$('#mr').hidden=a.length<=F.lim&&!(plain()&&stamp&&next<total);renderLive();writeUrl();need();if(sel&&!cur&&$(sel))$(sel).focus({preventScroll:true})};
 const toast=t=>{const x=$('#ts');x.textContent=t;x.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>x.classList.remove('on'),1600)};
 const cp=async t=>{try{await navigator.clipboard.writeText(t)}catch(_){const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}a.remove();if(!ok)return toast('Gagal menyalin')}toast('Tersalin ke papan klip')};
 const shr=async()=>{const u=location.protocol.startsWith('http')?location.origin+location.pathname+'#'+cur:'https://github.com/'+cur;if(navigator.share)try{await navigator.share({title:cur,url:u});return}catch(x){if(x.name==='AbortError')return}cp(u)};
@@ -66,7 +66,17 @@ if(!r||typeof j.stargazers_count!=='number'||typeof j.forks_count!=='number'||(j
 r.s=j.stargazers_count;r.f=j.forks_count;r.p=j.pushed_at||r.p;prep(r);draw();
 if(cur===n){const y=$('#sh').scrollTop;op(n,1);$('#sh [data-x]').focus({preventScroll:true});$('#sh').scrollTop=y}}catch(_){}};
 let busy=false,last=0,stamp='',ghNext=0,fail=0;
-const CK='nemu-cache2';
+const CK='nemu-cache3';
+const COL='select=name,description,description_id,stars,forks,language,topics,pushed_at,created_at,license,homepage,category';
+const done=new Set();let total=0,next=500;
+const okName=n=>/^[\w-]+\/[\w.-]+$/.test(n);
+const pull=async(key,qs)=>{if(!stamp||done.has(key))return;done.add(key);try{const a=await api(COL+qs);merge(D,conv(a));draw()}catch(_){done.delete(key)}};
+function need(){const v=encodeURIComponent,f=st.f.filter(okName);
+if(F.cat!=='all')pull('c'+F.cat,'&category=eq.'+v(F.cat)+'&order=stars.desc&limit=300');
+if(F.lg)pull('l'+F.lg,'&language=eq.'+v(F.lg)+'&order=stars.desc&limit=300');
+if(F.col==='fav'&&f.length)pull('f'+f.length,'&name=in.('+v(f.map(n=>'"'+n+'"').join())+')')}
+const dbSearch=()=>{const q=F.q.trim().replace(/[,()*%"\\:]/g,' ').slice(0,60).trim();if(q.length<2)return;const w=encodeURIComponent('*'+q+'*');
+return pull('q'+q.toLowerCase(),`&or=(name.ilike.${w},description.ilike.${w},description_id.ilike.${w})&order=stars.desc&limit=100`)};
 const get=async(url,opt)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),25000);try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}};
 const api=p=>get(CFG.sb+'/rest/v1/repos?'+p,{headers:{apikey:CFG.key}});
 const conv=a=>a.filter(Boolean).map(w=>({...L.fromRow(w),di:w.description_id||''}));
@@ -78,11 +88,12 @@ const gh=async()=>{if(Date.now()<ghNext)return;ghNext=Date.now()+12e4;
 const res=await Promise.allSettled(L.plan().map(async([g,q])=>(await get('https://api.github.com/search/repositories?sort=stars&per_page=100&q='+encodeURIComponent(q))).items.map(i=>L.fromGh(i,g)).filter(Boolean)));
 const a=res.flatMap(x=>x.value||[]);if(!a.length)return;ghNext=Date.now()+36e5;merge(D,a);keep('',a);show(2)};
 const load=async q=>{if(busy||(q&&Date.now()-last<6e4))return;busy=true;last=Date.now();
-try{const[top]=await api('select=synced_at&order=synced_at.desc&limit=1');if(!top)throw new Error('tabel masih kosong');
-if(stamp&&Date.parse(top.synced_at)-Date.parse(stamp)<3*36e5){why='';fail=0;if(src!==1)meta(1,Date.parse(stamp));return}
-const a=[];while(a.length<10000){const p=await api('select=*&order=stars.desc,name&limit=1000&offset='+a.length);if(!p.length)break;a.push(...p);
-if(!stamp&&a.length===p.length){merge(D0,conv(a));why='';show(1,top.synced_at)}}
-const rows=conv(a);merge(D0,rows);stamp=top.synced_at;keep(stamp,rows);why='';fail=0;show(1,stamp)}
+try{const r=await fetch(CFG.sb+'/rest/v1/repos?select=synced_at&order=synced_at.desc&limit=1',{headers:{apikey:CFG.key,prefer:'count=exact'}});if(!r.ok)throw new Error('HTTP '+r.status);
+total=+String(r.headers.get('content-range')).split('/')[1]||0;const[top]=await r.json();if(!top)throw new Error('tabel masih kosong');
+if(stamp&&Date.parse(top.synced_at)-Date.parse(stamp)<3*36e5){why='';fail=0;meta(1,Date.parse(stamp));need();return}
+const sets=await Promise.all(['&order=stars.desc,name&limit=500','&order=created_at.desc.nullslast&limit=200','&stars=lt.1500&order=pushed_at.desc.nullslast&limit=300'].map(x=>api(COL+x)));
+const rows=conv(sets.flat());merge(D0,rows);stamp=top.synced_at;keep(stamp,rows);done.clear();next=500;why='';fail=0;show(1,stamp);
+const h=location.hash.slice(1);if(okName(h)&&!cur)pull('n'+h,'&name=eq.'+encodeURIComponent(h)).then(route);dbSearch()}
 catch(x){why=x.name==='AbortError'?'koneksi terlalu lambat':x.name==='TypeError'?'tidak bisa dihubungi':x.message;
 meta(stamp?3:src===2?2:0);if(!stamp&&D.length<=D0.length)await gh();if(++fail<4)setTimeout(load,fail*4000)}
 finally{busy=false}};
@@ -111,10 +122,11 @@ if(b=g('[data-col]')){F.col=b.dataset.col;F.lim=24;return draw()}
 if(b=g('[data-cat]')){F.cat=b.dataset.cat;F.lim=24;return draw()}
 if(b=g('[data-o]'))go(b.dataset.o)});
 addEventListener('keydown',ev=>{if(ev.key==='Escape'&&cur)close();if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('.cd')){ev.preventDefault();go(ev.target.dataset.o)}if(ev.key==='/'&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){ev.preventDefault();$('#q').focus()}});
-$('#q').oninput=ev=>{F.q=ev.target.value;F.lim=24;draw();clearTimeout(liveT);liveT=setTimeout(()=>{if(list().length<5)liveSearch(F.q)},700)};
+$('#q').oninput=ev=>{F.q=ev.target.value;F.lim=24;draw();clearTimeout(liveT);liveT=setTimeout(async()=>{if(list().length<5){await dbSearch();if(list().length<5)liveSearch(F.q)}else dbSearch()},700)};
 $('#q').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();liveSearch(F.q,true);ev.target.blur()}});
 ['lg','rg','so'].forEach(i=>$('#'+i).onchange=ev=>{F[i]=ev.target.value;F.lim=24;draw()});
-$('#mo').onclick=()=>{F.lim+=24;draw()};
+function plain(){return F.col==='all'&&F.cat==='all'&&!F.q&&!F.lg}
+$('#mo').onclick=()=>{F.lim+=24;draw();if(plain()&&list().length<F.lim+24&&next<total){const o=next;next+=500;pull('p'+o,'&order=stars.desc,name&limit=500&offset='+o)}};
 $('#rn').onclick=()=>{const a=list(),p=a.length?a:D;go(p[Math.random()*p.length|0].n)};
 const R=document.documentElement,dm=matchMedia('(prefers-color-scheme:dark)'),th=()=>R.dataset.theme||(dm.matches?'dark':'light'),sth=()=>{$('#tg').innerHTML=ic(th()==='dark'?'sun':'moon')};
 if(st.th)R.dataset.theme=st.th;sth();if(dm.addEventListener)dm.addEventListener('change',sth);
@@ -129,3 +141,4 @@ F.q=(p.get('q')||'').slice(0,100);$('#q').value=F.q;if(c&&Object.hasOwn(CAT,c))F
 if(l){const s=$('#lg');if(![...s.options].some(o=>o.value===l))s.add(new Option(l));s.value=F.lg=l}}setInterval(()=>{if(!document.hidden)load(1)},12e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(1)});
 function writeUrl(){const p=new URLSearchParams();for(const[k,d]of[['q',''],['cat','all'],['col','all'],['lg','']])if(F[k]!==d)p.set(k,F[k]);
 try{history.replaceState(history.state,'',(p.size?'?'+p:location.pathname)+location.hash)}catch(_){}}
+const gf=$('#gf');if(gf)gf.media='all';
