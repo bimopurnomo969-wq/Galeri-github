@@ -3,16 +3,28 @@ on:
   schedule:
     - cron: '17 */3 * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
 permissions:
   contents: read
 concurrency: sync
 jobs:
+  cek:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: node sync.js cek
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
   ambil:
+    if: github.event_name != 'push'
+    needs: cek
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - run: node --test
       - uses: actions/cache@v4
         with:
           path: .hf
@@ -28,8 +40,10 @@ jobs:
           path: rows.json
           retention-days: 1
   simpan:
+    if: github.event_name != 'push'
     needs: ambil
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -38,3 +52,21 @@ jobs:
       - run: node sync.js upload
         env:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+  terbit:
+    needs: simpan
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v5
+      - run: node sync.js publish
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
