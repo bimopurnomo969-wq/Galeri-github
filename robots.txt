@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://chronoxstar-dev.my.id/sitemap.xml
+Sitemap: https://chronoxstar.my.id/sitemap.xml
