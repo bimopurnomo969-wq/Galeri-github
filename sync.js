@@ -25,7 +25,7 @@ async function collect(){
     let items;
     try{items=(await(await req(`https://api.github.com/search/repositories?sort=stars&per_page=100&page=${page}&q=${encodeURIComponent(q)}`,{headers})).json()).items}catch(e){console.warn(e.message);break}
     finally{await wait(tok?2200:6500)}
-    for(const v of items){const x=L.fromGh(v,g);if(x&&!rows.has(x.n))rows.set(x.n,L.toRow(x))}
+    for(const v of items){const x=L.fromGh(v,g);if(x&&!L.spam(x)&&!rows.has(x.n))rows.set(x.n,L.toRow(x))}
     if(items.length<100)break}
   if(!rows.size)throw new Error('Tidak ada data dari GitHub (kemungkinan dibatasi sementara, coba lagi nanti)');
   const key=fs.readFileSync(__dirname+'/app.js','utf8').match(/sb_publishable_[\w-]+/)[0],old=new Map();
@@ -34,12 +34,13 @@ async function collect(){
   const todo=[];
   for(const r of rows.values()){const p=old.get(r.name);
     r.description_id=(p&&p.description===r.description&&p.description_id)||(indo(r.description)?r.description:null);
-    if(!r.description_id&&!foreign(r.description))todo.push(r)}
+    if(r.description_id&&!L.okTr(r.description,r.description_id))r.description_id=null;
+    if(!r.description_id&&!foreign(r.description)&&r.description.trim().split(/\s+/).length>=5)todo.push(r)}
   try{
     const{pipeline,env}=await import('@huggingface/transformers');env.cacheDir='.hf';
     const tr=await pipeline('translation','Xenova/opus-mt-en-id',{dtype:'q8'}),list=todo.slice(0,3000),t0=Date.now();let n=0;
-    for(let i=0;i<list.length&&Date.now()-t0<8*6e4;i+=16){const b=list.slice(i,i+16),out=await tr(b.map(r=>r.description),{max_new_tokens:256});n+=b.length;
-      b.forEach((r,j)=>{const t=out[j].translation_text.trim();if(t&&t.length<r.description.length*2.5+40&&!/(\S+)(\s+\1){3}/i.test(t))r.description_id=t})}
+    for(let i=0;i<list.length&&Date.now()-t0<8*6e4;i+=16){const b=list.slice(i,i+16),out=await tr(b.map(r=>r.description),{max_new_tokens:256,no_repeat_ngram_size:3});n+=b.length;
+      b.forEach((r,j)=>{const t=out[j].translation_text.trim();if(L.okTr(r.description,t))r.description_id=t})}
     say('notice','Diterjemahkan '+n+' deskripsi')
   }catch(e){say('warning','Terjemahan dilewati: '+e.message.slice(0,150))}
   fs.writeFileSync('rows.json',JSON.stringify([...rows.values()]));say('notice','Terkumpul '+rows.size+' repo')}
@@ -56,4 +57,18 @@ async function upload(){
       if(!skip&&noCol(e)){skip=true;say('warning','Kolom description_id belum ada, repo disimpan tanpa terjemahan.');await post(strip(b))}
       else{e.message=hint(e);throw e}}}
   say('notice','Tersimpan '+rows.length+' repo')}
-({cek,upload,collect}[process.argv[2]]||collect)().catch(e=>{say('error',e.message);process.exit(1)});
+// tahap 3: terbitkan situs + data statis (kunci publik saja)
+async function publish(){
+  const key=fs.readFileSync(__dirname+'/app.js','utf8').match(/sb_publishable_[\w-]+/)[0],all=[];
+  for(;;){const a=await(await req(SB+'/rest/v1/repos?select=name,description,description_id,stars,forks,language,topics,pushed_at,created_at,license,homepage,category,synced_at&order=stars.desc,name&limit=1000&offset='+all.length,{headers:{apikey:key}})).json();if(!a.length)break;all.push(...a)}
+  if(!all.length)throw new Error('Tabel kosong, situs tidak diterbitkan');
+  const at=all.reduce((m,r)=>r.synced_at>m?r.synced_at:m,'');
+  const rows=all.map(({synced_at,...r})=>r).filter(r=>!L.spam({n:r.name,d:r.description,t:r.topics||[]}));
+  const by=(k,a)=>[...a].sort((x,y)=>String(y[k]||'').localeCompare(String(x[k]||'')));
+  const top=[...new Set([...rows.slice(0,500),...by('created_at',rows).slice(0,200),...by('pushed_at',rows.filter(r=>r.stars<1500)).slice(0,300)])];
+  fs.mkdirSync('_site',{recursive:true});
+  for(const f of fs.readdirSync('.'))if(/\.(html|png|xml|webmanifest)$/.test(f)||['app.js','lib.js','robots.txt','llms.txt'].includes(f))fs.copyFileSync(f,'_site/'+f);
+  fs.writeFileSync('_site/data-top.json',JSON.stringify({at,total:rows.length,rows:top}));
+  fs.writeFileSync('_site/data-all.json',JSON.stringify({rows}));
+  say('notice','Diterbitkan '+rows.length+' repo')}
+({cek,upload,collect,publish}[process.argv[2]]||collect)().catch(e=>{say('error',e.message);process.exit(1)});
