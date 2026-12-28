@@ -25,7 +25,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/cache@v4
+      - run: node --test
+      - uses: actions/cache@v5
         with:
           path: .hf
           key: opus-en-id
@@ -65,6 +66,7 @@ jobs:
       name: github-pages
     steps:
       - uses: actions/checkout@v5
+      - run: node --test
       - run: node sync.js publish
       - uses: actions/upload-pages-artifact@v3
         with:
