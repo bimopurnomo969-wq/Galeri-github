@@ -57,6 +57,19 @@ async function upload(){
       if(!skip&&noCol(e)){skip=true;say('warning','Kolom description_id belum ada, repo disimpan tanpa terjemahan.');await post(strip(b))}
       else{e.message=hint(e);throw e}}}
   say('notice','Tersimpan '+rows.length+' repo')}
+const SITE='https://chronoxstar.my.id/';
+const CAT={ai:'AI & ML',cli:'CLI',web:'Web & UI',devops:'DevOps',selfhost:'Self-hosted',belajar:'Belajar',security:'Keamanan',game:'Game',produktif:'Produktivitas',indonesia:'Indonesia',lain:'Lainnya'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function pages(rows,at,dir){
+  const day=(at||new Date().toISOString()).slice(0,10),urls=[''];
+  for(const[g,name]of Object.entries(CAT)){
+    const list=rows.filter(r=>r.category===g).map(r=>{const x=L.fromRow(r);return{...x,sc:L.scoreRepo(x).sc,di:L.okTr(x.d,r.description_id)?r.description_id:''}}).sort((a,b)=>b.sc-a.sc||b.s-a.s).slice(0,30);
+    if(!list.length)continue;
+    const file=`kategori-${g}.html`,url=SITE+file,title=`Repo GitHub ${name} Terbaik — Nemu`,desc=`${list.length} repo GitHub ${name} pilihan dengan penjelasan bahasa Indonesia, diurutkan menurut skor kualitas.`;
+    const ld=JSON.stringify({'@context':'https://schema.org','@type':'ItemList',name:title,itemListElement:list.map((x,i)=>({'@type':'ListItem',position:i+1,name:x.n,url:'https://github.com/'+x.n}))}).replace(/</g,'\\u003c');
+    urls.push(file);
+    fs.writeFileSync(`${dir}/${file}`,`<!doctype html><html lang="id"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${url}"><link rel="icon" href="icon-192.png"><meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${url}"><meta property="og:image" content="${SITE}og.png"><script type="application/ld+json">${ld}</script><style>:root{color-scheme:light dark}body{font:16px/1.6 system-ui,sans-serif;max-width:720px;margin:auto;padding:16px;overflow-wrap:anywhere}li{margin-bottom:14px}nav a{margin-right:12px}</style></head><body><p><a href="./">← Nemu</a></p><h1>Repo GitHub ${esc(name)} terbaik</h1><p>${esc(desc)} Diperbarui ${day}.</p><p><a href="./?cat=${g}">Saring, urutkan, dan cari di Nemu</a></p><ol>${list.map(x=>`<li><a href="https://github.com/${esc(x.n)}" rel="noopener noreferrer">${esc(x.n)}</a> (★ ${x.s.toLocaleString('id-ID')})<br>${esc(x.di||L.idDesc(x))}</li>`).join('')}</ol><nav>${Object.entries(CAT).filter(([k])=>k!==g).map(([k,v])=>`<a href="kategori-${k}.html">${esc(v)}</a>`).join('')}</nav></body></html>`)}
+  fs.writeFileSync(dir+'/sitemap.xml',`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u=>`<url><loc>${SITE+u}</loc><lastmod>${day}</lastmod></url>`).join('\n')}\n</urlset>\n`)}
 // tahap 3: terbitkan situs + data statis (kunci publik saja)
 async function publish(){
   const key=fs.readFileSync(__dirname+'/app.js','utf8').match(/sb_publishable_[\w-]+/)[0],all=[];
@@ -68,6 +81,7 @@ async function publish(){
   const top=[...new Set([...rows.slice(0,500),...by('created_at',rows).slice(0,200),...by('pushed_at',rows.filter(r=>r.stars<1500)).slice(0,300)])];
   fs.mkdirSync('_site',{recursive:true});
   for(const f of fs.readdirSync('.'))if(/\.(html|png|xml|webmanifest)$/.test(f)||['app.js','lib.js','robots.txt','llms.txt'].includes(f))fs.copyFileSync(f,'_site/'+f);
+  pages(rows,at,'_site');
   fs.writeFileSync('_site/data-top.json',JSON.stringify({at,total:rows.length,rows:top}));
   fs.writeFileSync('_site/data-all.json',JSON.stringify({rows}));
   say('notice','Diterbitkan '+rows.length+' repo')}
